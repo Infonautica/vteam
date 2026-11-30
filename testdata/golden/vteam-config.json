@@ -2,6 +2,27 @@
   {
     "input": {
       "baseBranch": "main",
+      "tasks": {
+        "maxRetries": 3,
+        "project": "p"
+      }
+    },
+    "ok": true,
+    "expected": {
+      "baseBranch": "main",
+      "tasks": {
+        "maxRetries": 3,
+        "project": "p",
+        "label": "vteam"
+      },
+      "mergeEnsurer": {
+        "label": "vteam:changes-requested"
+      }
+    }
+  },
+  {
+    "input": {
+      "baseBranch": "main",
       "platform": "github",
       "worktreeDir": ".w",
       "tasks": {

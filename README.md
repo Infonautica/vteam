@@ -346,7 +346,6 @@ Global settings live in `vteam/vteam.config.json`:
 ```json
 {
   "baseBranch": "main",
-  "platform": "github",
   "tasks": {
     "maxRetries": 3,
     "project": "my-app",
@@ -362,7 +361,7 @@ Global settings live in `vteam/vteam.config.json`:
 | Field              | Description                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------- |
 | `baseBranch`       | Branch to create worktrees from and target PRs against                                  |
-| `platform`         | `"github"` or `"gitlab"` — determines which CLI (`gh` / `glab`) is used for PR creation |
+| `platform`         | Optional. `"github"` or `"gitlab"` — which CLI (`gh` / `glab`) vteam uses for PRs. When omitted, vteam detects it from the `origin` remote's host (`github.com`, `gitlab.com`, or a host whose name contains `github`/`gitlab`; SSH host aliases are resolved with `ssh -G`). Set it for self-hosted servers with other hostnames. |
 | `tasks.maxRetries` | How many times the coder retries a failing task before skipping it                      |
 | `tasks.project`    | Required. The aven project vteam's tasks live in. aven creates it on the first task. `vteam init` sets it to the current directory name. |
 | `tasks.label`      | Default `"vteam"`. vteam only sees and picks up tasks carrying this label. Created automatically. |

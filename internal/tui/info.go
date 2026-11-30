@@ -62,7 +62,11 @@ func (m Model) infoLines() []string {
 
 	section("vteam.config.json")
 	if cfg := m.info.config; cfg != nil {
-		field("platform", string(cfg.Platform))
+		if cfg.Platform != "" {
+			field("platform", string(cfg.Platform))
+		} else {
+			field("platform", styleMuted.Render("detected from the origin remote"))
+		}
 		field("baseBranch", cfg.BaseBranch)
 		field("aven project", cfg.Tasks.Project)
 		field("aven label", cfg.Tasks.Label)

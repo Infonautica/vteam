@@ -176,6 +176,14 @@ func TestVteamConfigSchema(t *testing.T) {
 			t.Errorf("cfg %+v issues %v", cfg, issues)
 		}
 	})
+	t.Run("leaves platform empty when unset", func(t *testing.T) {
+		doc := base()
+		delete(doc, "platform")
+		cfg, issues := ParseConfig(doc)
+		if len(issues) > 0 || cfg.Platform != "" {
+			t.Errorf("cfg %+v issues %v", cfg, issues)
+		}
+	})
 	t.Run("accepts optional workspace", func(t *testing.T) {
 		doc := base()
 		doc["tasks"].(obj)["workspace"] = "work"
@@ -414,7 +422,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("reports multiple errors at once", func(t *testing.T) {
 		cwd := t.TempDir()
-		writeConfig(t, cwd, obj{"tasks": obj{"maxRetries": 3, "project": "app"}})
+		writeConfig(t, cwd, obj{"platform": "bitbucket", "tasks": obj{"maxRetries": 3, "project": "app"}})
 		_, err := Load(cwd)
 		requireErrorContaining(t, err, "invalid vteam.config.json:\n  - baseBranch: Invalid input: expected string, received undefined\n  - platform:")
 	})

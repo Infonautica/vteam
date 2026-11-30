@@ -256,7 +256,7 @@ internal/
 │   └── taskstest/                In-memory Manager fake
 ├── git/                          Git worktree create/checkout/merge/push/remove/cleanup
 │   └── gittest/                  Temp-repo helpers for tests
-├── platform/                     Platform interface; GitHub (gh) and GitLab (glab) PRs, threads, labels
+├── platform/                     Platform interface; GitHub (gh) and GitLab (glab) PRs, threads, labels; detection from the origin remote
 ├── run/                          vteam run <agent> — main orchestration flow on injected Deps; interactive hand-off, Submit, Finalize
 ├── session/                      Interactive session state under <state>/sessions/<runId>/; find by id or worktree dir; abandoned-session cleanup
 ├── memory/                       Agent memory files under <state>/memory/<agent>/: append-only facts.md, curated store.md log
@@ -349,7 +349,7 @@ All three must pass before any commit or PR:
 ## v1 scope and constraints
 
 - Ships with four default agents (`improver`, `security-analyst`, `coder`, `test-writer`). Custom agents supported by creating `vteam/agents/<name>/AGENT.md`.
-- Supports both GitHub (`gh`) and GitLab (`glab`) — configured via `platform` in `vteam.config.json`.
+- Supports both GitHub (`gh`) and GitLab (`glab`). `platform` in `vteam.config.json` is optional: when omitted, `platform.New` returns a client that, on its first call, detects the platform from the `origin` remote's host (`platform.Detect`: `github.com`/`gitlab.com` or a host containing `github`/`gitlab`, SSH aliases resolved with `ssh -G`) and fails with a hint to set `platform` when the host says neither.
 - No Slack integration yet.
 - No `--max-budget-usd` caps on agent runs.
 - Requires the `aven` CLI on PATH for task management.

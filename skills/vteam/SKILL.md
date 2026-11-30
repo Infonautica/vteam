@@ -72,7 +72,6 @@ vteam/
 ```json
 {
   "baseBranch": "main",
-  "platform": "github",
   "tasks": {
     "maxRetries": 3,
     "project": "my-app",
@@ -89,7 +88,7 @@ vteam/
 | Field              | Description                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------- |
 | `baseBranch`       | Branch to create worktrees from and target PRs against                                  |
-| `platform`         | `"github"` or `"gitlab"` — determines which CLI (`gh` / `glab`) is used for PR creation |
+| `platform`         | Optional. `"github"` or `"gitlab"` — which CLI (`gh` / `glab`) vteam uses for PRs. When omitted, vteam detects it from the `origin` remote's host (`github.com`, `gitlab.com`, or a host whose name contains `github`/`gitlab`; SSH host aliases are resolved with `ssh -G`). Set it for self-hosted servers with other hostnames. |
 | `tasks.maxRetries` | How many times the coder retries a failing task before skipping it                      |
 | `tasks.project`    | Required, non-empty. aven project for vteam's tasks; aven auto-creates it on the first task |
 | `tasks.label`      | Default `"vteam"`. Opt-in label — vteam only sees/picks up tasks carrying it. Auto-created. vteam also adds `<label>-<agent>` labels: the creating agent's on new tasks (`vteam-improver`), the finishing agent's on `done` (`vteam-coder`) |

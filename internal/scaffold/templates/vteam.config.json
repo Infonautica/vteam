@@ -1,6 +1,5 @@
 {
   "baseBranch": "main",
-  "platform": "github",
   "tasks": {
     "maxRetries": 3,
     "project": "",

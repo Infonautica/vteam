@@ -35,11 +35,19 @@ type Platform interface {
 	CreatePR(ctx context.Context, req PRRequest) (string, error)
 }
 
+// New returns the client for p, or one that detects the platform from the origin remote when p is empty.
 func New(p model.Platform, dir string) Platform {
-	if p == model.GitLab {
-		return &GitLab{Exec: execx.OS{}, Dir: dir}
+	if p == "" {
+		return &auto{exec: execx.OS{}, dir: dir}
 	}
-	return &GitHub{Exec: execx.OS{}, Dir: dir}
+	return forPlatform(p, execx.OS{}, dir)
+}
+
+func forPlatform(p model.Platform, r execx.Runner, dir string) Platform {
+	if p == model.GitLab {
+		return &GitLab{Exec: r, Dir: dir}
+	}
+	return &GitHub{Exec: r, Dir: dir}
 }
 
 func run(ctx context.Context, r execx.Runner, dir, name string, args ...string) (string, error) {
