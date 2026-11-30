@@ -358,6 +358,24 @@ func TestAgentOutputToTaskCreation(t *testing.T) {
 		}
 	})
 
+	t.Run("reports status, summary, and no findings when a task agent finds nothing", func(t *testing.T) {
+		h := setup(t, project{agent: obj{"output": "task"}})
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Scanned auth/.\nNothing worth reporting."}))
+		h.mustRun()
+		requireContains(t, h.out.String(), "✓ agent completed", "summary   Scanned auth/.", "Nothing worth reporting.", "no findings, no task created")
+		if len(h.tasks.Created()) != 0 {
+			t.Error("task created")
+		}
+	})
+
+	t.Run("warns with the blocker when the agent is blocked", func(t *testing.T) {
+		h := setup(t, project{})
+		h.claude.thenText(jsonText(obj{"status": "blocked", "summary": "Could not build.", "blockerReason": "missing env"}))
+		h.mustRun()
+		requireContains(t, h.out.String(), "! agent blocked", "summary   Could not build.", "blocker   missing env")
+		requireNotContains(t, h.out.String(), "no findings")
+	})
+
 	t.Run("does not create a task for generic content", func(t *testing.T) {
 		h := setup(t, project{})
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "content": obj{"type": "generic", "body": "All good."}}))

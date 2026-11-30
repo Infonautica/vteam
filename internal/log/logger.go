@@ -158,7 +158,8 @@ func (l *Logger) Warn(text string) { l.Eprintln(l.render(ansi.Warn("!"), text, a
 func (l *Logger) Fail(text string) { l.Eprintln(l.render(ansi.Fail("✗"), text, ansi.Fail)) }
 
 func (l *Logger) Field(label, value string) {
-	l.Println(l.gutterIndent() + ansi.Muted(PadEnd(label, labelWidth)) + value)
+	head := l.gutterIndent() + ansi.Muted(PadEnd(label, labelWidth))
+	l.Println(head + l.continueLines(value, visibleLen(head), nil))
 }
 
 func (l *Logger) ClaudeText(text string) {

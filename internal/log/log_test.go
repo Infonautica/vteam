@@ -155,10 +155,11 @@ func TestLoggerGutterAndGlyphs(t *testing.T) {
 	l.Step("one\ntwo")
 	l.OK("done")
 	l.Field("branch", "vteam/x")
+	l.Field("summary", "first\n\nsecond")
 	l.Warn("careful")
 	l.Fail("broken")
 
-	wantOut := " 01:05 │ • one\n       │   two\n 01:05 │ ✓ done\n       │   branch    vteam/x\n"
+	wantOut := " 01:05 │ • one\n       │   two\n 01:05 │ ✓ done\n       │   branch    vteam/x\n       │   summary   first\n       │\n       │             second\n"
 	if diff := cmp.Diff(wantOut, out.String()); diff != "" {
 		t.Errorf("stdout (-want +got):\n%s", diff)
 	}

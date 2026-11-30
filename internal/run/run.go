@@ -551,7 +551,23 @@ func (r *runner) mergedBaseCleanly() bool {
 	return r.followUp != nil && r.followUp.BaseMerge != nil && len(r.followUp.BaseMerge.ConflictedFiles) == 0
 }
 
+func (r *runner) reportOutput(out model.AgentOutput) {
+	if out.Status == model.OutputCompleted || out.Status == model.OutputPartial {
+		r.Log.OK("agent " + string(out.Status))
+	} else {
+		r.Log.Warn("agent " + string(out.Status))
+	}
+	r.Log.Field("summary", strings.TrimSpace(out.Summary))
+	if out.BlockerReason != "" {
+		r.Log.Field("blocker", strings.TrimSpace(out.BlockerReason))
+	}
+	if r.agent.Output == config.OutputTask && (out.Content == nil || len(out.Content.Findings()) == 0) {
+		r.Log.Step("no findings, no task created")
+	}
+}
+
 func (r *runner) applyOutput(out model.AgentOutput) error {
+	r.reportOutput(out)
 	if out.Content != nil {
 		var lines []string
 		for _, body := range out.Content.Findings() {
