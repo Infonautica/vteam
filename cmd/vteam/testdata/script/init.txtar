@@ -3,10 +3,11 @@ mkdir my-app
 cd my-app
 exec vteam init
 stdout 'Created vteam/vteam.config.json \(aven project: my-app\)'
-stdout 'Created \.gitignore'
+stdout 'go to ~/\.local/state/vteam/projects/my-app'
+! exists .gitignore
 exists vteam/agents/coder/agent.json vteam/agents/improver/AGENT.md vteam/agents/test-writer/MEMORY.md vteam/agent.schema.json
 grep '"project": "my-app"' vteam/vteam.config.json
-grep '^vteam/\.memory/$' .gitignore
+grep '"repo": ".*my-app"' $STATE/projects.json
 
 ! exec vteam init
 stderr 'vteam/ directory already exists'
@@ -31,7 +32,8 @@ exec vteam cron enable improver
 stdout '✓ improver cron enabled 0 \* \* \* \*'
 stdout 'not running \(start it with .vteam cron start.\)'
 exec vteam cron enable merge-ensurer '*/30 * * * *'
-exists vteam/.cron/schedules.json vteam/.cron/.gitignore
+exists $STATE/projects/my-app/schedules.json
+! exists vteam/.cron
 exec vteam status
 stdout 'not running, crons paused'
 stdout '• improver +0 \* \* \* \* +next'

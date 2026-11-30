@@ -1,4 +1,4 @@
-// Package runstate persists per-run state under vteam/.runs and finds the runs that are live right now.
+// Package runstate persists per-run state under <project state>/runs and finds the runs that are live right now.
 package runstate
 
 import (
@@ -16,19 +16,20 @@ import (
 // transientLocks are held only for a moment and never mark a running job.
 var transientLocks = map[string]bool{"task-claim": true}
 
-func RunsDir(cwd string) string  { return filepath.Join(cwd, "vteam", ".runs") }
-func LocksDir(cwd string) string { return filepath.Join(cwd, "vteam", ".locks") }
+// RunsDir and LocksDir take the project state directory (statedir.Project.Dir).
+func RunsDir(dir string) string  { return filepath.Join(dir, "runs") }
+func LocksDir(dir string) string { return filepath.Join(dir, "locks") }
 
-func Write(cwd string, state model.RunState) error {
-	dir := RunsDir(cwd)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+func Write(dir string, state model.RunState) error {
+	runs := RunsDir(dir)
+	if err := os.MkdirAll(runs, 0o755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, state.RunID+".json"), data, 0o644)
+	return os.WriteFile(filepath.Join(runs, state.RunID+".json"), data, 0o644)
 }
 
 type LiveRun struct {
@@ -38,8 +39,8 @@ type LiveRun struct {
 }
 
 // FindLive turns live agent locks into running jobs, each with its newest run state started before the lock.
-func FindLive(cwd string) []LiveRun {
-	entries, err := os.ReadDir(LocksDir(cwd))
+func FindLive(dir string) []LiveRun {
+	entries, err := os.ReadDir(LocksDir(dir))
 	if err != nil {
 		return nil
 	}
@@ -49,11 +50,11 @@ func FindLive(cwd string) []LiveRun {
 		if !isLock || transientLocks[name] {
 			continue
 		}
-		info, ok := lock.ReadLive(filepath.Join(LocksDir(cwd), e.Name()))
+		info, ok := lock.ReadLive(filepath.Join(LocksDir(dir), e.Name()))
 		if !ok {
 			continue
 		}
-		runs = append(runs, LiveRun{Name: name, Lock: info, State: FindLatest(cwd, name, info.Time())})
+		runs = append(runs, LiveRun{Name: name, Lock: info, State: FindLatest(dir, name, info.Time())})
 	}
 	return runs
 }
@@ -68,8 +69,8 @@ func LiveWorktreePaths(runs []LiveRun) []string {
 	return paths
 }
 
-func FindLatest(cwd, agent string, startedBefore time.Time) *model.RunState {
-	entries, err := os.ReadDir(RunsDir(cwd))
+func FindLatest(dir, agent string, startedBefore time.Time) *model.RunState {
+	entries, err := os.ReadDir(RunsDir(dir))
 	if err != nil {
 		return nil
 	}
@@ -82,7 +83,7 @@ func FindLatest(cwd, agent string, startedBefore time.Time) *model.RunState {
 	slices.Sort(names)
 	slices.Reverse(names)
 	for _, name := range names {
-		state, ok := read(filepath.Join(RunsDir(cwd), name))
+		state, ok := read(filepath.Join(RunsDir(dir), name))
 		if !ok || state.Agent != agent {
 			continue
 		}
@@ -102,9 +103,9 @@ func read(path string) (model.RunState, bool) {
 	return state, json.Unmarshal(data, &state) == nil
 }
 
-// List reads every run state under vteam/.runs, skipping files that do not parse.
-func List(cwd string) []model.RunState {
-	entries, err := os.ReadDir(RunsDir(cwd))
+// List reads every run state under RunsDir, skipping files that do not parse.
+func List(dir string) []model.RunState {
+	entries, err := os.ReadDir(RunsDir(dir))
 	if err != nil {
 		return nil
 	}
@@ -113,7 +114,7 @@ func List(cwd string) []model.RunState {
 		if !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		if state, ok := read(filepath.Join(RunsDir(cwd), e.Name())); ok {
+		if state, ok := read(filepath.Join(RunsDir(dir), e.Name())); ok {
 			states = append(states, state)
 		}
 	}

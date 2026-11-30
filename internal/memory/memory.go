@@ -1,4 +1,4 @@
-// Package memory stores an agent's memory under vteam/.memory/<agent>/: durable facts that only the orchestrator
+// Package memory stores an agent's memory under <project state>/memory/<agent>/: durable facts that only the orchestrator
 // appends to (facts.md) and a rolling log that the curation agent rewrites after each run (store.md).
 package memory
 
@@ -11,16 +11,16 @@ import (
 // FactsWarnLines is the facts.md size above which vteam status asks a human to prune it.
 const FactsWarnLines = 50
 
-func Dir(cwd, agent string) string {
-	return filepath.Join(cwd, "vteam", ".memory", agent)
+func Dir(state, agent string) string {
+	return filepath.Join(state, "memory", agent)
 }
 
-func LogPath(cwd, agent string) string {
-	return filepath.Join(Dir(cwd, agent), "store.md")
+func LogPath(state, agent string) string {
+	return filepath.Join(Dir(state, agent), "store.md")
 }
 
-func FactsPath(cwd, agent string) string {
-	return filepath.Join(Dir(cwd, agent), "facts.md")
+func FactsPath(state, agent string) string {
+	return filepath.Join(Dir(state, agent), "facts.md")
 }
 
 func read(path string) string {
@@ -31,12 +31,12 @@ func read(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
-func ReadLog(cwd, agent string) string { return read(LogPath(cwd, agent)) }
+func ReadLog(state, agent string) string { return read(LogPath(state, agent)) }
 
-func ReadFacts(cwd, agent string) string { return read(FactsPath(cwd, agent)) }
+func ReadFacts(state, agent string) string { return read(FactsPath(state, agent)) }
 
-func WriteLog(cwd, agent, content string) error {
-	return write(LogPath(cwd, agent), strings.TrimSpace(content)+"\n")
+func WriteLog(state, agent, content string) error {
+	return write(LogPath(state, agent), strings.TrimSpace(content)+"\n")
 }
 
 func write(path, content string) error {
@@ -47,9 +47,9 @@ func write(path, content string) error {
 }
 
 // CountFacts is the number of non-blank lines in facts.md.
-func CountFacts(cwd, agent string) int {
+func CountFacts(state, agent string) int {
 	n := 0
-	for line := range strings.Lines(ReadFacts(cwd, agent)) {
+	for line := range strings.Lines(ReadFacts(state, agent)) {
 		if strings.TrimSpace(line) != "" {
 			n++
 		}
@@ -64,8 +64,8 @@ func normalizeFact(fact string) string {
 
 // AppendFacts adds each fact to facts.md as a "- " line, skipping blank ones and ones already in the file, and
 // returns how many it added. Facts are never removed by vteam; humans prune the file.
-func AppendFacts(cwd, agent string, facts []string) (int, error) {
-	current := ReadFacts(cwd, agent)
+func AppendFacts(state, agent string, facts []string) (int, error) {
+	current := ReadFacts(state, agent)
 	known := map[string]bool{}
 	for line := range strings.Lines(current) {
 		known[normalizeFact(line)] = true
@@ -86,5 +86,5 @@ func AppendFacts(cwd, agent string, facts []string) (int, error) {
 	if current != "" {
 		content = current + "\n" + content
 	}
-	return len(added), write(FactsPath(cwd, agent), content)
+	return len(added), write(FactsPath(state, agent), content)
 }

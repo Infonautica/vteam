@@ -26,7 +26,6 @@ type MergeEnsurer struct {
 type Config struct {
 	BaseBranch    string         `json:"baseBranch"`
 	Platform      model.Platform `json:"platform"`
-	WorktreeDir   string         `json:"worktreeDir"`
 	Tasks         Tasks          `json:"tasks"`
 	MergeEnsurer  MergeEnsurer   `json:"mergeEnsurer"`
 	Notifications *bool          `json:"notifications,omitempty"`
@@ -56,7 +55,6 @@ var mergeEnsurerRules = []rule{
 var configRules = []rule{
 	{key: "baseBranch", requiredType: "string", check: str(0)},
 	{key: "platform", requiredType: "string", check: func(c *checker, p []string, v any) { c.enum(p, v, string(model.GitHub), string(model.GitLab)) }},
-	{key: "worktreeDir", requiredType: "string", check: str(0)},
 	{key: "tasks", requiredType: "object", check: func(c *checker, p []string, v any) { c.object(p, v, false, tasksRules) }},
 	{key: "mergeEnsurer", check: func(c *checker, p []string, v any) { c.object(p, v, false, mergeEnsurerRules) }},
 	{key: "notifications", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},

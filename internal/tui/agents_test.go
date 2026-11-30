@@ -14,6 +14,7 @@ import (
 	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/leodnlv/vteam/internal/lock"
 	"github.com/leodnlv/vteam/internal/schedule"
+	"github.com/leodnlv/vteam/internal/statedir"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -29,18 +30,20 @@ func writeFile(t *testing.T, path, content string) {
 func TestLoadAgentsListsAgentsLogsLocksAndMergeEnsurer(t *testing.T) {
 	cwd := t.TempDir()
 	writeFile(t, filepath.Join(cwd, "vteam", "vteam.config.json"),
-		`{"baseBranch":"main","platform":"github","worktreeDir":".wt","tasks":{"project":"p","maxRetries":3},"mergeEnsurer":{"cron":"*/15 * * * *"}}`)
+		`{"baseBranch":"main","platform":"github","tasks":{"project":"p","maxRetries":3},"mergeEnsurer":{"cron":"*/15 * * * *"}}`)
 	writeFile(t, filepath.Join(cwd, "vteam", "agents", "coder", "AGENT.md"), "code")
 	writeFile(t, filepath.Join(cwd, "vteam", "agents", "coder", "agent.json"), `{"model":"sonnet","input":"task","cron":"*/5 * * * *"}`)
 	writeFile(t, filepath.Join(cwd, "vteam", "agents", "broken", "AGENT.md"), "x")
 	writeFile(t, filepath.Join(cwd, "vteam", "agents", "broken", "agent.json"), `{"nope":true}`)
-	writeFile(t, filepath.Join(cwd, "vteam", ".logs", "coder", "2026-11-05T09-00-00-000Z.log"), "b")
-	writeFile(t, filepath.Join(cwd, "vteam", ".logs", "coder", "2026-11-04T09-00-00-000Z.log"), "a")
-	writeFile(t, filepath.Join(cwd, "vteam", ".logs", "retired", "2026-11-01T09-00-00-000Z.log"), "old")
+	p := statedir.Project{Key: "p", Repo: cwd, Root: t.TempDir()}
+	state := p.Dir()
+	writeFile(t, filepath.Join(state, "logs", "coder", "2026-11-05T09-00-00-000Z.log"), "b")
+	writeFile(t, filepath.Join(state, "logs", "coder", "2026-11-04T09-00-00-000Z.log"), "a")
+	writeFile(t, filepath.Join(state, "logs", "retired", "2026-11-01T09-00-00-000Z.log"), "old")
 	info, _ := json.Marshal(lock.Info{PID: os.Getpid(), Timestamp: fixedNow.UnixMilli(), Agent: "coder"})
-	writeFile(t, filepath.Join(cwd, "vteam", ".locks", "coder.lock", "info.json"), string(info))
+	writeFile(t, filepath.Join(state, "locks", "coder.lock", "info.json"), string(info))
 
-	agents := LoadAgents(cwd, fixedNow)
+	agents := LoadAgents(cwd, state, fixedNow)
 
 	var names []string
 	byName := map[string]Agent{}
@@ -68,10 +71,10 @@ func TestLoadAgentsListsAgentsLogsLocksAndMergeEnsurer(t *testing.T) {
 		t.Error("broken and logs-only agents should not be runnable")
 	}
 
-	if err := schedule.Enable(cwd, "coder", "0 * * * *"); err != nil {
+	if err := schedule.Enable(p, "coder", "0 * * * *"); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range LoadAgents(cwd, fixedNow) {
+	for _, a := range LoadAgents(cwd, state, fixedNow) {
 		if a.Name == "coder" && (a.Cron != "0 * * * *" || !a.NextRun.Equal(fixedNow.Add(time.Hour))) {
 			t.Errorf("enabled coder = %+v", a)
 		}

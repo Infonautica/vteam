@@ -50,7 +50,7 @@ func TestSetAgentCronCreatesAgentJSON(t *testing.T) {
 func TestSetMergeEnsurerCronAddsTheSection(t *testing.T) {
 	cwd := t.TempDir()
 	_ = os.MkdirAll(filepath.Dir(ConfigPath(cwd)), 0o755)
-	_ = os.WriteFile(ConfigPath(cwd), []byte(`{"baseBranch":"main","platform":"github","worktreeDir":".wt","tasks":{"project":"p","maxRetries":3}}`), 0o644)
+	_ = os.WriteFile(ConfigPath(cwd), []byte(`{"baseBranch":"main","platform":"github","tasks":{"project":"p","maxRetries":3}}`), 0o644)
 	if err := SetMergeEnsurerCron(cwd, "*/30 * * * *"); err != nil {
 		t.Fatal(err)
 	}

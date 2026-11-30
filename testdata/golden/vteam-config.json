@@ -13,7 +13,6 @@
     "expected": {
       "baseBranch": "main",
       "platform": "github",
-      "worktreeDir": ".w",
       "tasks": {
         "maxRetries": 3,
         "project": "p",
@@ -43,7 +42,6 @@
     "expected": {
       "baseBranch": "main",
       "platform": "gitlab",
-      "worktreeDir": ".w",
       "tasks": {
         "maxRetries": 0,
         "project": "p",
@@ -74,7 +72,6 @@
     "expected": {
       "baseBranch": "main",
       "platform": "github",
-      "worktreeDir": ".w",
       "tasks": {
         "maxRetries": 3,
         "project": "p",

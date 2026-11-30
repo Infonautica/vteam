@@ -80,7 +80,6 @@ You are an agent.
 {
   "baseBranch": "main",
   "platform": "github",
-  "worktreeDir": ".vteam-worktrees",
   "tasks": { "maxRetries": 3, "project": "e2e" }
 }
 -- files/improver.json --

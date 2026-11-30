@@ -9,23 +9,24 @@ import (
 
 	"github.com/leodnlv/vteam/internal/execx"
 	"github.com/leodnlv/vteam/internal/runlog"
+	"github.com/leodnlv/vteam/internal/statedir"
 )
 
 // StartDetached starts `vteam cron start` in its own session, so it outlives the process that started it.
 // Its output goes to LogPath.
-func StartDetached(cwd string) (int, error) {
-	if pid := ReadPID(cwd); pid != 0 {
+func StartDetached(root string) (int, error) {
+	if pid := ReadPID(root); pid != 0 {
 		return 0, errors.New("the scheduler is already running")
 	}
-	if err := ensureStateDir(cwd); err != nil {
+	if err := os.MkdirAll(Dir(root), 0o755); err != nil {
 		return 0, err
 	}
-	out, err := os.OpenFile(LogPath(cwd), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	out, err := os.OpenFile(LogPath(root), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = out.Close() }()
-	return startDetached(cwd, []string{"cron", "start"}, out, nil)
+	return startDetached(Dir(root), []string{"cron", "start"}, out, nil)
 }
 
 // RunOptions are the `vteam run` flags of a spawned run; the merge ensurer takes none of them.
@@ -38,9 +39,9 @@ type RunOptions struct {
 	Interactive bool
 }
 
-// SpawnRun starts one run of a job in its own session and returns the path of the log it will write.
-func SpawnRun(cwd, name string, opts RunOptions, now time.Time) (string, error) {
-	logPath := runlog.Path(cwd, name, now)
+// SpawnRun starts one run of a job of p in its own session and returns the path of the log it will write.
+func SpawnRun(p statedir.Project, name string, opts RunOptions, now time.Time) (string, error) {
+	logPath := runlog.Path(p.Dir(), name, now)
 	args := JobCommand(name)
 	if opts.Focus != "" {
 		args = append(args, "--focus", opts.Focus)
@@ -51,7 +52,7 @@ func SpawnRun(cwd, name string, opts RunOptions, now time.Time) (string, error) 
 	if opts.Interactive {
 		args = append(args, "--interactive")
 	}
-	_, err := startDetached(cwd, args, nil, []string{runlog.Env + "=" + logPath})
+	_, err := startDetached(p.Repo, args, nil, []string{runlog.Env + "=" + logPath})
 	return logPath, err
 }
 

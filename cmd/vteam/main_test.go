@@ -39,6 +39,10 @@ func TestScripts(t *testing.T) {
 			}
 			e.Setenv("PATH", bin+string(os.PathListSeparator)+e.Getenv("PATH"))
 			e.Setenv("HOME", filepath.Join(e.WorkDir, ".home"))
+			state := filepath.Join(e.WorkDir, ".home", ".local", "state", "vteam")
+			e.Setenv("XDG_STATE_HOME", "")
+			e.Setenv("VTEAM_STATE_DIR", state)
+			e.Setenv("STATE", state)
 			e.Setenv("NO_COLOR", "1")
 			e.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 			e.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")

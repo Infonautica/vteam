@@ -95,12 +95,12 @@ func (r *runner) handOff() error {
 	}
 	r.Log.Step("prompt built")
 
-	if err := session.EnsureDir(r.Cwd, r.runID); err != nil {
+	if err := session.EnsureDir(r.State, r.runID); err != nil {
 		return err
 	}
-	systemFile := session.SystemPromptPath(r.Cwd, r.runID)
-	promptFile := session.PromptPath(r.Cwd, r.runID)
-	configFile := session.WorkmuxConfigPath(r.Cwd, r.runID)
+	systemFile := session.SystemPromptPath(r.State, r.runID)
+	promptFile := session.PromptPath(r.State, r.runID)
+	configFile := session.WorkmuxConfigPath(r.State, r.runID)
 	command := claude.InteractiveCommand(systemFile, claude.Options{
 		Model: r.agent.Model, AllowedTools: r.agent.AllowedTools, DisallowedTools: r.agent.DisallowedTools,
 	})
@@ -112,7 +112,7 @@ func (r *runner) handOff() error {
 	}
 	sess := r.session(session.Open)
 	sess.InUserSession = r.InTmux
-	if err := session.Save(r.Cwd, sess); err != nil {
+	if err := session.Save(r.State, sess); err != nil {
 		return err
 	}
 
@@ -171,7 +171,7 @@ func Submit(ctx context.Context, d Deps, agent *config.Agent, s session.Session,
 	s.Status = session.Submitting
 	s.Outcome = r.outcome
 	s.MemoryUpdate, s.MemoryFacts = out.MemoryUpdate, out.MemoryFacts
-	return s, session.Save(d.Cwd, s)
+	return s, session.Save(d.State, s)
 }
 
 // Finalize runs the on-finish hook and memory curation of a submitted session, then removes its worktree and local
@@ -204,7 +204,7 @@ func Finalize(ctx context.Context, d Deps, agent *config.Agent, s session.Sessio
 		}
 	}
 	s.Status = session.Submitted
-	if err := session.Save(d.Cwd, s); err != nil {
+	if err := session.Save(d.State, s); err != nil {
 		return err
 	}
 	failure := ""

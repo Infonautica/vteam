@@ -32,7 +32,7 @@ stderr '--task only works for agents with input: "task"'
 ! stdout 'vteam ▸'
 
 ! exec vteam run ok
-stdout 'vteam ▸ ok   log: vteam/\.logs/ok/'
+stdout 'vteam ▸ ok   log: ~/\.local/state/vteam/projects/[^/]+/logs/ok/'
 stderr 'vteam.config.json not found'
 -- bad.json --
 { "input": "pr" }

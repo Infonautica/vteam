@@ -53,9 +53,21 @@ func (g *Git) run(ctx context.Context, dir string, args ...string) (string, erro
 	return g.Exec.Run(ctx, execx.Cmd{Name: "git", Args: args, Dir: dir})
 }
 
+// requireAbs refuses a relative worktree directory: it would resolve against the process's working directory,
+// and git commands run in the worktree would then act on whatever repository that is.
+func requireAbs(worktreeDir string) error {
+	if !filepath.IsAbs(worktreeDir) {
+		return fmt.Errorf("worktree directory %q is not an absolute path", worktreeDir)
+	}
+	return nil
+}
+
 func (g *Git) CreateWorktree(ctx context.Context, repoRoot, taskSlug, baseBranch, worktreeDir string) (Session, error) {
+	if err := requireAbs(worktreeDir); err != nil {
+		return Session{}, err
+	}
 	branch := "vteam/" + slugify.Slugify(taskSlug)
-	path := filepath.Join(repoRoot, worktreeDir, branch)
+	path := filepath.Join(worktreeDir, branch)
 	if err := g.ensureCleanPath(ctx, repoRoot, path); err != nil {
 		return Session{}, err
 	}
@@ -70,7 +82,10 @@ func (g *Git) CreateWorktree(ctx context.Context, repoRoot, taskSlug, baseBranch
 }
 
 func (g *Git) CheckoutWorktree(ctx context.Context, repoRoot, remoteBranch, worktreeDir string) (Session, error) {
-	path := filepath.Join(repoRoot, worktreeDir, remoteBranch)
+	if err := requireAbs(worktreeDir); err != nil {
+		return Session{}, err
+	}
+	path := filepath.Join(worktreeDir, remoteBranch)
 	if err := g.ensureCleanPath(ctx, repoRoot, path); err != nil {
 		return Session{}, err
 	}
@@ -186,9 +201,12 @@ func canonicalPath(path string) string {
 	return abs
 }
 
-// FindOrphaned lists worktrees under worktreeDir that no path in inUse refers to. Paths compare by real path.
+// FindOrphaned lists worktrees under worktreeDir (an absolute path) that no path in inUse refers to. Paths compare by real path.
 func (g *Git) FindOrphaned(ctx context.Context, repoRoot, worktreeDir string, inUse []string) ([]string, error) {
-	base := canonicalPath(filepath.Join(repoRoot, worktreeDir)) + string(filepath.Separator)
+	if err := requireAbs(worktreeDir); err != nil {
+		return nil, err
+	}
+	base := canonicalPath(worktreeDir) + string(filepath.Separator)
 	kept := map[string]bool{}
 	for _, p := range inUse {
 		kept[canonicalPath(p)] = true

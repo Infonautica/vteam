@@ -27,6 +27,7 @@ import (
 	"github.com/leodnlv/vteam/internal/runstate"
 	"github.com/leodnlv/vteam/internal/session"
 	"github.com/leodnlv/vteam/internal/slugify"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/tasks"
 	"github.com/leodnlv/vteam/internal/workmux"
 )
@@ -46,7 +47,9 @@ type Worktrees interface {
 }
 
 type Deps struct {
-	Cwd      string
+	Cwd string
+	// State is the project state directory (statedir.Project.Dir): run states, locks, sessions, memory, worktrees.
+	State    string
 	Config   *config.Config
 	Log      *log.Logger
 	Tasks    tasks.Manager
@@ -67,13 +70,14 @@ type Deps struct {
 	LockTimeout time.Duration
 }
 
-func NewDeps(cwd string, cfg *config.Config, logger *log.Logger) Deps {
+func NewDeps(cwd, state string, cfg *config.Config, logger *log.Logger) Deps {
 	var notifier notify.Notifier
 	if cfg.NotificationsEnabled() {
 		notifier = notify.New(execx.OS{})
 	}
 	return Deps{
 		Cwd:         cwd,
+		State:       state,
 		Config:      cfg,
 		Log:         logger,
 		Tasks:       tasks.NewAven(cfg.Tasks),
@@ -172,7 +176,7 @@ func Run(ctx context.Context, d Deps, agent *config.Agent, opts Options) error {
 	r := &runner{Deps: d, ctx: ctx, stopCtx: ctx, agent: agent, focus: opts.Focus, chosenTask: opts.Task, interactive: opts.Interactive, logPath: opts.LogPath}
 	r.runID = RunID(agent.Name, d.Now())
 	r.startedAt = model.ISOTime(d.Now())
-	if err := os.MkdirAll(LocksDir(d.Cwd), 0o755); err != nil {
+	if err := os.MkdirAll(LocksDir(d.State), 0o755); err != nil {
 		return err
 	}
 
@@ -196,7 +200,7 @@ func Run(ctx context.Context, d Deps, agent *config.Agent, opts Options) error {
 }
 
 func (r *runner) writeState() {
-	if err := runstate.Write(r.Cwd, r.state); err != nil {
+	if err := runstate.Write(r.State, r.state); err != nil {
 		r.Log.Warn("failed to write run state: " + err.Error())
 	}
 }
@@ -245,7 +249,7 @@ func (r *runner) fail(err error) {
 // execute does the run. It returns the agent lock so the caller can release it after cleanup.
 func (r *runner) execute() (*lock.Lock, error) {
 	r.Log.Section("Setup")
-	agentLock, err := lock.Acquire(r.ctx, filepath.Join(LocksDir(r.Cwd), r.agent.Name), r.agent.Name, r.LockTimeout)
+	agentLock, err := lock.Acquire(r.ctx, filepath.Join(LocksDir(r.State), r.agent.Name), r.agent.Name, r.LockTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +359,7 @@ func (r *runner) pickWork() (done bool, err error) {
 }
 
 func (r *runner) claimTask() (*model.Task, error) {
-	claimLock, err := lock.Acquire(r.ctx, filepath.Join(LocksDir(r.Cwd), "task-claim"), r.agent.Name, r.LockTimeout)
+	claimLock, err := lock.Acquire(r.ctx, filepath.Join(LocksDir(r.State), "task-claim"), r.agent.Name, r.LockTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -416,16 +420,16 @@ func (r *runner) prepareWorktree() error {
 	switch {
 	case r.review != nil:
 		r.Log.Step("checking out PR branch " + r.review.PR.Branch)
-		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.review.PR.Branch, r.Config.WorktreeDir)
+		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.review.PR.Branch, statedir.WorktreesDir(r.State))
 	case r.followUp != nil:
 		r.Log.Step("checking out PR branch " + r.followUp.PR.Branch)
-		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.followUp.PR.Branch, r.Config.WorktreeDir)
+		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.followUp.PR.Branch, statedir.WorktreesDir(r.State))
 	default:
 		slug := r.agent.Name + "-" + r.runID
 		if r.task != nil {
 			slug = r.task.Title + "-" + r.runID
 		}
-		session, err = r.Git.CreateWorktree(r.ctx, r.Cwd, slug, r.Config.BaseBranch, r.Config.WorktreeDir)
+		session, err = r.Git.CreateWorktree(r.ctx, r.Cwd, slug, r.Config.BaseBranch, statedir.WorktreesDir(r.State))
 	}
 	if err != nil {
 		return err
@@ -443,7 +447,7 @@ func (r *runner) worktreeReady() {
 	r.state.BranchName = r.worktree.Branch
 	r.writeState()
 	r.Log.Step("worktree ready")
-	r.Log.Field("path", relative(r.Cwd, r.worktree.Path))
+	r.Log.Field("path", statedir.Short(r.worktree.Path))
 	r.Log.Field("branch", r.worktree.Branch)
 }
 
@@ -466,18 +470,11 @@ func (r *runner) mergeBaseIfConflicting() error {
 	return nil
 }
 
-func relative(base, path string) string {
-	if rel, err := filepath.Rel(base, path); err == nil {
-		return rel
-	}
-	return path
-}
-
 func (r *runner) readMemory() (facts, log string) {
 	if r.agent.Memory == nil {
 		return "", ""
 	}
-	return memory.ReadFacts(r.Cwd, r.agent.Name), memory.ReadLog(r.Cwd, r.agent.Name)
+	return memory.ReadFacts(r.State, r.agent.Name), memory.ReadLog(r.State, r.agent.Name)
 }
 
 func (r *runner) runAgent(dir string) (model.AgentOutput, error) {
@@ -908,7 +905,7 @@ func (r *runner) finish(stopped bool) {
 		return
 	}
 	if r.interactive {
-		_ = os.RemoveAll(session.Dir(r.Cwd, r.runID))
+		_ = os.RemoveAll(session.Dir(r.State, r.runID))
 	}
 	if r.task != nil && !r.settled {
 		r.releaseTask()
@@ -993,7 +990,7 @@ func (r *runner) recordMemory() {
 }
 
 func (r *runner) appendFacts() {
-	added, err := memory.AppendFacts(r.Cwd, r.agent.Name, r.memFacts)
+	added, err := memory.AppendFacts(r.State, r.agent.Name, r.memFacts)
 	switch {
 	case err != nil:
 		r.Log.Warn("failed to record memory facts: " + err.Error())
@@ -1005,7 +1002,7 @@ func (r *runner) appendFacts() {
 }
 
 func (r *runner) curateLog(mem *config.Subagent) {
-	parts, err := prompt.MemoryCuration(mem, memory.ReadLog(r.Cwd, r.agent.Name), r.memUpdate, r.focus)
+	parts, err := prompt.MemoryCuration(mem, memory.ReadLog(r.State, r.agent.Name), r.memUpdate, r.focus)
 	if err != nil {
 		r.Log.Warn("memory curation failed: " + err.Error())
 		return
@@ -1020,7 +1017,7 @@ func (r *runner) curateLog(mem *config.Subagent) {
 		r.Log.Warn("memory curation produced no output or failed")
 		return
 	}
-	if err := memory.WriteLog(r.Cwd, r.agent.Name, res.ResultText); err != nil {
+	if err := memory.WriteLog(r.State, r.agent.Name, res.ResultText); err != nil {
 		r.Log.Warn("memory curation failed: " + err.Error())
 		return
 	}

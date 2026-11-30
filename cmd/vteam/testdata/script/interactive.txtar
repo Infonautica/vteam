@@ -56,9 +56,9 @@ stdout '✓ created PR https://github.com/org/repo/pull/1'
 stdout '✓ task \S+ done'
 stdout '✓ submitted'
 cd $WORK/app
-exec sh -c 'for i in $(seq 100); do grep -q "coder completed" vteam/.logs/coder/*.log && exit 0; sleep 0.1; done; exit 1'
+exec sh -c 'for i in $(seq 100); do grep -q "coder completed" $STATE/projects/e2e/logs/coder/*.log && exit 0; sleep 0.1; done; exit 1'
 grep 'remove --force vteam-missing-null-check-' $FAKE_DIR/workmux.log
-exec sh -c 'cat vteam/.logs/coder/*.log'
+exec sh -c 'cat $STATE/projects/e2e/logs/coder/*.log'
 stdout 'session window closed, worktree removed'
 exec sh -c '[ ! -d "$(readlink "$WORK/session")" ]'
 exec git branch --list 'vteam/missing-null-check-*'
@@ -103,7 +103,6 @@ You are an agent.
 {
   "baseBranch": "main",
   "platform": "github",
-  "worktreeDir": ".vteam-worktrees",
   "tasks": { "maxRetries": 3, "project": "e2e" }
 }
 -- files/improver.json --

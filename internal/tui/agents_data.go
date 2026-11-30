@@ -41,16 +41,17 @@ func (a Agent) Runnable() bool {
 	return a.LoadError == "" && (a.Config != nil || a.Builtin)
 }
 
-// LoadAgents lists every agent, the merge ensurer, and any other name with a log directory.
-func LoadAgents(cwd string, now time.Time) []Agent {
+// LoadAgents lists every agent of the project in cwd, the merge ensurer, and any other name with a log directory
+// in the project state directory.
+func LoadAgents(cwd, state string, now time.Time) []Agent {
 	cfg, _ := config.Load(cwd)
-	enabled, _ := schedule.Enabled(cwd)
+	enabled, _ := schedule.Enabled(state)
 	sessions := map[string][]string{}
-	for _, s := range session.ListOpen(cwd) {
+	for _, s := range session.ListOpen(state) {
 		sessions[s.Agent] = append(sessions[s.Agent], s.Handle)
 	}
 	live := map[string]lock.Info{}
-	for _, run := range runstate.FindLive(cwd) {
+	for _, run := range runstate.FindLive(state) {
 		live[run.Name] = run.Lock
 	}
 
@@ -58,7 +59,7 @@ func LoadAgents(cwd string, now time.Time) []Agent {
 	for _, name := range config.ListAgentNames(cwd) {
 		names[name] = true
 	}
-	if entries, err := os.ReadDir(filepath.Join(cwd, "vteam", ".logs")); err == nil {
+	if entries, err := os.ReadDir(runlog.Dir(state)); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
 				names[e.Name()] = true
@@ -68,7 +69,7 @@ func LoadAgents(cwd string, now time.Time) []Agent {
 
 	agents := make([]Agent, 0, len(names))
 	for name := range names {
-		a := Agent{Name: name, Logs: listLogs(cwd, name), Cron: enabled[name], Sessions: sessions[name]}
+		a := Agent{Name: name, Logs: listLogs(state, name), Cron: enabled[name], Sessions: sessions[name]}
 		if info, ok := live[name]; ok {
 			a.Running = &info
 		}
@@ -100,15 +101,15 @@ func LoadAgents(cwd string, now time.Time) []Agent {
 	return agents
 }
 
-func listLogs(cwd, agent string) []string {
-	entries, err := os.ReadDir(runlog.AgentDir(cwd, agent))
+func listLogs(state, agent string) []string {
+	entries, err := os.ReadDir(runlog.AgentDir(state, agent))
 	if err != nil {
 		return nil
 	}
 	var logs []string
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".log") {
-			logs = append(logs, filepath.Join(runlog.AgentDir(cwd, agent), e.Name()))
+			logs = append(logs, filepath.Join(runlog.AgentDir(state, agent), e.Name()))
 		}
 	}
 	slices.Sort(logs)

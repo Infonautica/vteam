@@ -17,6 +17,7 @@ import (
 	"github.com/leodnlv/vteam/internal/runlog"
 	"github.com/leodnlv/vteam/internal/schedule"
 	"github.com/leodnlv/vteam/internal/session"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/spf13/cobra"
 )
 
@@ -45,27 +46,31 @@ func submitCmd() *cobra.Command {
 	return cmd
 }
 
-func findSession(ctx context.Context, project, id string) (string, session.Session, error) {
+func findSession(ctx context.Context, project, id string) (string, statedir.Project, session.Session, error) {
 	here, err := cwd()
 	if err != nil {
-		return "", session.Session{}, err
+		return "", statedir.Project{}, session.Session{}, err
 	}
 	if project == "" {
 		if project, err = session.ProjectDir(ctx, here); err != nil {
-			return "", session.Session{}, err
+			return "", statedir.Project{}, session.Session{}, err
 		}
+	}
+	p, err := openProject(project, os.Stderr)
+	if err != nil {
+		return "", p, session.Session{}, err
 	}
 	var s session.Session
 	if id != "" {
-		s, err = session.Load(project, id)
+		s, err = session.Load(p.Dir(), id)
 	} else {
-		s, err = session.FindByDir(project, here)
+		s, err = session.FindByDir(p.Dir(), here)
 	}
-	return project, s, err
+	return project, p, s, err
 }
 
 func submit(ctx context.Context, project, id string, input io.Reader) error {
-	project, s, err := findSession(ctx, project, id)
+	project, p, s, err := findSession(ctx, project, id)
 	if err != nil {
 		return err
 	}
@@ -85,12 +90,12 @@ func submit(ctx context.Context, project, id string, input io.Reader) error {
 		return fmt.Errorf("%w (fix the JSON and submit again)", err)
 	}
 
-	l, err := lock.Acquire(ctx, filepath.Join(session.Dir(project, s.RunID), "submit"), "submit", 30*time.Second)
+	l, err := lock.Acquire(ctx, filepath.Join(session.Dir(p.Dir(), s.RunID), "submit"), "submit", 30*time.Second)
 	if err != nil {
 		return err
 	}
 	defer l.Release()
-	if s, err = session.Load(project, s.RunID); err != nil {
+	if s, err = session.Load(p.Dir(), s.RunID); err != nil {
 		return err
 	}
 	if s.Status != session.Open {
@@ -100,7 +105,7 @@ func submit(ctx context.Context, project, id string, input io.Reader) error {
 	logger := log.Std()
 	logPath := s.LogPath
 	if logPath == "" {
-		logPath = runlog.Path(project, s.Agent, time.Now())
+		logPath = runlog.Path(p.Dir(), s.Agent, time.Now())
 	}
 	runLog, err := runlog.Open(logPath, logger)
 	if err != nil {
@@ -108,7 +113,7 @@ func submit(ctx context.Context, project, id string, input io.Reader) error {
 	}
 	defer func() { _ = runLog.Close() }()
 	logger.StartClock()
-	logger.Banner(s.Agent+" submit", "log: "+relative(project, runLog.Path))
+	logger.Banner(s.Agent+" submit", "log: "+statedir.Short(runLog.Path))
 
 	agent, err := config.ResolveAgent(s.Agent, project)
 	if err != nil {
@@ -118,7 +123,7 @@ func submit(ctx context.Context, project, id string, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	s, err = run.Submit(ctx, run.NewDeps(project, cfg, logger), agent, s, out)
+	s, err = run.Submit(ctx, run.NewDeps(project, p.Dir(), cfg, logger), agent, s, out)
 	if err != nil {
 		return fmt.Errorf("%w (the session is still open: fix the problem and submit again)", err)
 	}
@@ -147,7 +152,11 @@ func sessionCmd() *cobra.Command {
 }
 
 func finalize(ctx context.Context, dir, runID string) error {
-	s, err := session.Load(dir, runID)
+	p, err := openProject(dir, os.Stderr)
+	if err != nil {
+		return err
+	}
+	s, err := session.Load(p.Dir(), runID)
 	if err != nil {
 		return err
 	}
@@ -155,7 +164,7 @@ func finalize(ctx context.Context, dir, runID string) error {
 		return fmt.Errorf("session %s is %s, not submitting", runID, s.Status)
 	}
 	logger := log.Std()
-	runLog, err := runlog.Start(dir, s.Agent, time.Now(), logger)
+	runLog, err := runlog.Start(p.Dir(), s.Agent, time.Now(), logger)
 	if err != nil {
 		return err
 	}
@@ -169,5 +178,5 @@ func finalize(ctx context.Context, dir, runID string) error {
 	if err != nil {
 		return err
 	}
-	return run.Finalize(ctx, run.NewDeps(dir, cfg, logger), agent, s)
+	return run.Finalize(ctx, run.NewDeps(dir, p.Dir(), cfg, logger), agent, s)
 }

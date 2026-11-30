@@ -20,6 +20,7 @@ import (
 	"github.com/leodnlv/vteam/internal/log"
 	"github.com/leodnlv/vteam/internal/memory"
 	"github.com/leodnlv/vteam/internal/model"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/tasks"
 	"github.com/leodnlv/vteam/internal/tasks/taskstest"
 )
@@ -42,6 +43,7 @@ type project struct {
 type harness struct {
 	t        *testing.T
 	cwd      string
+	state    string
 	tasks    *taskstest.Fake
 	claude   *fakeClaude
 	git      *fakeWorktrees
@@ -90,7 +92,7 @@ func setup(t *testing.T, p project) *harness {
 	t.Helper()
 	cwd := t.TempDir()
 	writeFile(t, filepath.Join(cwd, "vteam", "vteam.config.json"),
-		`{"baseBranch":"main","platform":"github","worktreeDir":".worktrees","tasks":{"maxRetries":3,"project":"test"}}`)
+		`{"baseBranch":"main","platform":"github","tasks":{"maxRetries":3,"project":"test"}}`)
 	cfg := obj{"model": "sonnet"}
 	for k, v := range p.agent {
 		cfg[k] = v
@@ -105,9 +107,9 @@ func setup(t *testing.T, p project) *harness {
 	}
 	writeAgent(t, cwd, "test-agent", cfg, "You are a test agent.")
 	if p.existingMemory != "" {
-		writeFile(t, memory.LogPath(cwd, "test-agent"), p.existingMemory)
+		writeFile(t, memory.LogPath(filepath.Join(cwd, "state"), "test-agent"), p.existingMemory)
 	}
-	h := &harness{t: t, cwd: cwd, tasks: taskstest.New(), claude: &fakeClaude{}, git: newFakeWorktrees(t, cwd)}
+	h := &harness{t: t, cwd: cwd, state: filepath.Join(cwd, "state"), tasks: taskstest.New(), claude: &fakeClaude{}, git: newFakeWorktrees(t, cwd)}
 	h.platform = &fakePlatform{order: &h.git.order}
 	h.workmux = &fakeWorkmux{git: h.git}
 	h.notifier = &fakeNotifier{}
@@ -120,7 +122,7 @@ func (h *harness) deps() Deps {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return Deps{Cwd: h.cwd, Config: cfg, Log: h.logger, Tasks: h.tasks, Claude: h.claude, Git: h.git, Platform: h.platform,
+	return Deps{Cwd: h.cwd, State: h.state, Config: cfg, Log: h.logger, Tasks: h.tasks, Claude: h.claude, Git: h.git, Platform: h.platform,
 		Workmux: h.workmux, Notifier: h.notifier, Bin: "vteam", Now: time.Now, PID: 4242, Host: "test-host", LockTimeout: 10 * time.Second}
 }
 
@@ -256,7 +258,7 @@ func TestAgentOutputToMemory(t *testing.T) {
 		h := setup(t, project{memory: true})
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "New info."})).thenText("  - Scanned auth module\n- Found singleton pattern\n\n")
 		h.mustRun()
-		data, err := os.ReadFile(memory.LogPath(h.cwd, "test-agent"))
+		data, err := os.ReadFile(memory.LogPath(h.state, "test-agent"))
 		if err != nil || string(data) != "- Scanned auth module\n- Found singleton pattern\n" {
 			t.Errorf("store = %q err %v", data, err)
 		}
@@ -273,7 +275,7 @@ func TestAgentOutputToMemory(t *testing.T) {
 		h := setup(t, project{memory: true, existingMemory: "kept"})
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).then(func(claude.Options) claude.Result { return result("", 1) })
 		h.mustRun()
-		if data, _ := os.ReadFile(memory.LogPath(h.cwd, "test-agent")); string(data) != "kept" {
+		if data, _ := os.ReadFile(memory.LogPath(h.state, "test-agent")); string(data) != "kept" {
 			t.Errorf("store = %q", data)
 		}
 		requireContains(t, h.out.String(), "memory curation produced no output or failed")
@@ -281,7 +283,7 @@ func TestAgentOutputToMemory(t *testing.T) {
 
 	t.Run("reports a memory store that cannot be written", func(t *testing.T) {
 		h := setup(t, project{memory: true})
-		writeFile(t, filepath.Join(h.cwd, "vteam", ".memory"), "a file where the directory should be")
+		writeFile(t, filepath.Join(h.state, "memory"), "a file where the directory should be")
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).thenText("curated")
 		h.mustRun()
 		requireContains(t, h.out.String(), "memory curation failed")
@@ -315,14 +317,14 @@ func TestAgentOutputToMemory(t *testing.T) {
 
 	t.Run("appends memoryFacts to facts.md without curation", func(t *testing.T) {
 		h := setup(t, project{memory: true})
-		writeFile(t, memory.FactsPath(h.cwd, "test-agent"), "- Tests run with just test\n")
+		writeFile(t, memory.FactsPath(h.state, "test-agent"), "- Tests run with just test\n")
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.",
 			"memoryFacts": []string{"Tests run with just test", "cron.go rejects Feb 31\non purpose", " "}}))
 		h.mustRun()
 		if n := len(h.claude.Calls()); n != 1 {
 			t.Errorf("%d calls, want no curation", n)
 		}
-		data, _ := os.ReadFile(memory.FactsPath(h.cwd, "test-agent"))
+		data, _ := os.ReadFile(memory.FactsPath(h.state, "test-agent"))
 		if want := "- Tests run with just test\n- cron.go rejects Feb 31 on purpose\n"; string(data) != want {
 			t.Errorf("facts = %q, want %q", data, want)
 		}
@@ -331,12 +333,12 @@ func TestAgentOutputToMemory(t *testing.T) {
 
 	t.Run("never shows facts to the curation agent", func(t *testing.T) {
 		h := setup(t, project{memory: true, existingMemory: "log entry"})
-		writeFile(t, memory.FactsPath(h.cwd, "test-agent"), "- durable\n")
+		writeFile(t, memory.FactsPath(h.state, "test-agent"), "- durable\n")
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x", "memoryFacts": []string{"new fact"}})).thenText("curated")
 		h.mustRun()
 		requireContains(t, h.prompt(0).UserPrompt, "### Durable Facts\n\n- durable", "### Recent Runs\n\nlog entry")
 		requireNotContains(t, h.prompt(1).UserPrompt, "durable", "new fact")
-		data, _ := os.ReadFile(memory.FactsPath(h.cwd, "test-agent"))
+		data, _ := os.ReadFile(memory.FactsPath(h.state, "test-agent"))
 		if string(data) != "- durable\n- new fact\n" {
 			t.Errorf("facts = %q", data)
 		}
@@ -437,7 +439,7 @@ func TestTaskInputLifecycle(t *testing.T) {
 	t.Run("releases the claim lock before the agent runs", func(t *testing.T) {
 		h := setup(t, project{agent: obj{"input": "task"}})
 		seedTask(h, model.Task{})
-		claimLock := filepath.Join(LocksDir(h.cwd), "task-claim.lock")
+		claimLock := filepath.Join(LocksDir(h.state), "task-claim.lock")
 		var held bool
 		h.claude.then(func(claude.Options) claude.Result {
 			_, err := os.Stat(claimLock)
@@ -757,7 +759,7 @@ func TestFollowUpOnExistingPR(t *testing.T) {
 		if diff := cmp.Diff([]string{prURL}, h.platform.prLookups); diff != "" {
 			t.Error(diff)
 		}
-		if diff := cmp.Diff([]string{h.cwd + "|" + prBranch + "|.worktrees"}, h.git.checked); diff != "" || len(h.git.created) != 0 {
+		if diff := cmp.Diff([]string{h.cwd + "|" + prBranch + "|" + statedir.WorktreesDir(h.state)}, h.git.checked); diff != "" || len(h.git.created) != 0 {
 			t.Errorf("checked %v created %v", h.git.checked, h.git.created)
 		}
 		requireContains(t, h.prompt(0).UserPrompt, "## Existing Pull Request", "**alice:** Missing null check here.", "Apply the null-check thread, skip the rename.")
@@ -1097,11 +1099,11 @@ func TestRunWritesState(t *testing.T) {
 	h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Found.", "content": obj{"type": "task", "body": obj{
 		"title": "T", "severity": "low", "description": "D", "files": []string{"a"}}}}))
 	h.mustRun()
-	entries, _ := os.ReadDir(filepath.Join(h.cwd, "vteam", ".runs"))
+	entries, _ := os.ReadDir(filepath.Join(h.state, "runs"))
 	if len(entries) != 1 {
 		t.Fatalf("run states = %v", entries)
 	}
-	data, _ := os.ReadFile(filepath.Join(h.cwd, "vteam", ".runs", entries[0].Name()))
+	data, _ := os.ReadFile(filepath.Join(h.state, "runs", entries[0].Name()))
 	var state model.RunState
 	_ = json.Unmarshal(data, &state)
 	if state.Status != model.RunCompleted || !cmp.Equal([]string{"VTM-1"}, state.TasksCreated) || state.ClaudeOutput == nil || state.CompletedAt == "" {
@@ -1111,10 +1113,10 @@ func TestRunWritesState(t *testing.T) {
 
 func TestRunFailsWhenTheAgentLockIsHeld(t *testing.T) {
 	h := setup(t, project{})
-	if err := os.MkdirAll(filepath.Join(LocksDir(h.cwd), "test-agent.lock"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(LocksDir(h.state), "test-agent.lock"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(LocksDir(h.cwd), "test-agent.lock", "info.json"), jsonText(obj{"pid": os.Getpid(), "timestamp": time.Now().UnixMilli(), "agent": "x"}))
+	writeFile(t, filepath.Join(LocksDir(h.state), "test-agent.lock", "info.json"), jsonText(obj{"pid": os.Getpid(), "timestamp": time.Now().UnixMilli(), "agent": "x"}))
 	d := h.deps()
 	d.LockTimeout = 100 * time.Millisecond
 	agent, _ := config.ResolveAgent("test-agent", h.cwd)
@@ -1179,11 +1181,11 @@ func TestStop(t *testing.T) {
 	t.Run("writes a stopped run state", func(t *testing.T) {
 		h := setup(t, project{})
 		_ = stopDuringClaude(h, context.Canceled)
-		entries, _ := os.ReadDir(filepath.Join(h.cwd, "vteam", ".runs"))
+		entries, _ := os.ReadDir(filepath.Join(h.state, "runs"))
 		if len(entries) != 1 {
 			t.Fatalf("run states = %v", entries)
 		}
-		data, _ := os.ReadFile(filepath.Join(h.cwd, "vteam", ".runs", entries[0].Name()))
+		data, _ := os.ReadFile(filepath.Join(h.state, "runs", entries[0].Name()))
 		var state model.RunState
 		_ = json.Unmarshal(data, &state)
 		if state.Status != model.RunStopped {

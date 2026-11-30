@@ -48,7 +48,7 @@ func TestSweepAbandonsSessionsWhoseWindowWasClosed(t *testing.T) {
 	wm := &fakeWorkmux{list: []workmux.Worktree{{Handle: "closed"}, {Handle: "open", IsOpen: true}, {Handle: "scratch"}}}
 
 	var out bytes.Buffer
-	res, err := Sweep(context.Background(), Deps{Cwd: cwd, Config: cfg, Log: log.New(&out, &out), Tasks: fake, Platform: &fakePlatform{}, Workmux: wm})
+	res, err := Sweep(context.Background(), Deps{Cwd: cwd, State: cwd, Config: cfg, Log: log.New(&out, &out), Tasks: fake, Platform: &fakePlatform{}, Workmux: wm})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSweepSkipsSessionsWithoutWorkmux(t *testing.T) {
 	cwd := t.TempDir()
 	saveSession(t, cwd, "run-1", "closed", session.Open, nil)
 	var out bytes.Buffer
-	res, err := Sweep(context.Background(), Deps{Cwd: cwd, Config: cfg, Log: log.New(&out, &out), Tasks: taskstest.New(), Platform: &fakePlatform{}})
+	res, err := Sweep(context.Background(), Deps{Cwd: cwd, State: cwd, Config: cfg, Log: log.New(&out, &out), Tasks: taskstest.New(), Platform: &fakePlatform{}})
 	if err != nil || len(res.Abandoned) != 0 {
 		t.Errorf("res %+v err %v", res, err)
 	}

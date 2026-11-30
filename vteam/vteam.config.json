@@ -1,7 +1,6 @@
 {
   "baseBranch": "main",
   "platform": "github",
-  "worktreeDir": ".vteam-worktrees",
   "tasks": {
     "maxRetries": 3,
     "project": "vteam",

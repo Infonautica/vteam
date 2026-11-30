@@ -3,26 +3,25 @@ package clean
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/leodnlv/vteam/internal/config"
 	"github.com/leodnlv/vteam/internal/lock"
 	"github.com/leodnlv/vteam/internal/model"
 	"github.com/leodnlv/vteam/internal/runstate"
 	"github.com/leodnlv/vteam/internal/session"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/tasks"
 )
 
-const defaultWorktreeDir = ".vteam-worktrees"
-
 type Deps struct {
 	Cwd string
-	Out io.Writer
+	// State is the project state directory (statedir.Project.Dir).
+	State string
+	Out   io.Writer
 	// Cleanup removes worktrees under worktreeDir that no path in inUse refers to, and returns them.
 	Cleanup func(ctx context.Context, repoRoot, worktreeDir string, inUse []string) ([]string, error)
 	// Tasks returns the task manager, or an error when the config cannot be loaded.
@@ -31,24 +30,13 @@ type Deps struct {
 	Host    string
 }
 
-// worktreeDir reads worktreeDir leniently, so clean still works with a config that fails validation.
-func worktreeDir(cwd string) string {
-	var raw struct {
-		WorktreeDir string `json:"worktreeDir"`
-	}
-	if data, err := os.ReadFile(config.ConfigPath(cwd)); err == nil && json.Unmarshal(data, &raw) == nil && raw.WorktreeDir != "" {
-		return raw.WorktreeDir
-	}
-	return defaultWorktreeDir
-}
-
 func Run(ctx context.Context, d Deps) {
 	p := func(format string, args ...any) { fmt.Fprintf(d.Out, format+"\n", args...) }
 	p("=== vteam clean ===\n")
 
-	inUse := runstate.LiveWorktreePaths(runstate.FindLive(d.Cwd))
-	sessions := session.WorktreePaths(d.Cwd)
-	if cleaned, err := d.Cleanup(ctx, d.Cwd, worktreeDir(d.Cwd), append(inUse, sessions...)); err != nil {
+	inUse := runstate.LiveWorktreePaths(runstate.FindLive(d.State))
+	sessions := session.WorktreePaths(d.State)
+	if cleaned, err := cleanup(ctx, d, append(inUse, sessions...)); err != nil {
 		p("No worktrees to clean (or not a git repo).")
 	} else {
 		if len(inUse) > 0 {
@@ -67,20 +55,32 @@ func Run(ctx context.Context, d Deps) {
 		}
 	}
 
-	breakStaleLocks(d.Cwd, p)
+	breakStaleLocks(d.State, p)
 	releaseOrphanedTasks(ctx, d, p)
 	p("\nDone.")
 }
 
-func breakStaleLocks(cwd string, p func(string, ...any)) {
-	entries, err := os.ReadDir(runstate.LocksDir(cwd))
+func cleanup(ctx context.Context, d Deps, inUse []string) ([]string, error) {
+	var cleaned []string
+	for _, dir := range statedir.WorktreeDirs(d.State, d.Cwd) {
+		removed, err := d.Cleanup(ctx, d.Cwd, dir, inUse)
+		if err != nil {
+			return nil, err
+		}
+		cleaned = append(cleaned, removed...)
+	}
+	return cleaned, nil
+}
+
+func breakStaleLocks(state string, p func(string, ...any)) {
+	entries, err := os.ReadDir(runstate.LocksDir(state))
 	if err != nil {
 		return
 	}
 	broken := 0
 	for _, e := range entries {
 		name, isLock := strings.CutSuffix(e.Name(), ".lock")
-		if isLock && lock.BreakStale(filepath.Join(runstate.LocksDir(cwd), name)) {
+		if isLock && lock.BreakStale(filepath.Join(runstate.LocksDir(state), name)) {
 			p("Broke stale lock: %s", e.Name())
 			broken++
 		}

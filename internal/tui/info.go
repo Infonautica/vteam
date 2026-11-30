@@ -11,6 +11,7 @@ import (
 	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/leodnlv/vteam/internal/config"
 	"github.com/leodnlv/vteam/internal/log"
+	"github.com/leodnlv/vteam/internal/statedir"
 )
 
 type infoState struct {
@@ -52,6 +53,9 @@ func (m Model) infoLines() []string {
 	}
 	field("name", p.Name+" "+styleMuted.Render("(from "+source+")"))
 	field("directory", p.Dir)
+	if p.State != "" {
+		field("state", statedir.Short(p.State))
+	}
 	if p.Branch != "" {
 		field("branch", p.Branch)
 	}
@@ -60,7 +64,6 @@ func (m Model) infoLines() []string {
 	if cfg := m.info.config; cfg != nil {
 		field("platform", string(cfg.Platform))
 		field("baseBranch", cfg.BaseBranch)
-		field("worktreeDir", cfg.WorktreeDir)
 		field("aven project", cfg.Tasks.Project)
 		field("aven label", cfg.Tasks.Label)
 		if cfg.Tasks.Workspace != "" {

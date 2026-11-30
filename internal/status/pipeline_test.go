@@ -199,7 +199,7 @@ func TestRenderAddsThePipelineOnlyWithAWindow(t *testing.T) {
 	cwd := t.TempDir()
 	agent(t, cwd, "improver", `{"output":"task"}`)
 	created := model.Task{Ref: "T-1", Title: "new", Status: model.StatusInbox, CreatedAt: ago(time.Hour), Metadata: map[string]string{}}
-	write(t, filepath.Join(runstate.RunsDir(cwd), "r1.json"), `{"runId":"r1","agent":"coder","taskRef":"T-1","status":"failed","startedAt":"`+ago(30*time.Minute)+`"}`)
+	write(t, filepath.Join(runstate.RunsDir(stateDir(cwd)), "r1.json"), `{"runId":"r1","agent":"coder","taskRef":"T-1","status":"failed","startedAt":"`+ago(30*time.Minute)+`"}`)
 
 	plain, err := Render(context.Background(), deps(cwd, taskstest.New(created), pipelineNow, nil))
 	if err != nil {
@@ -219,6 +219,6 @@ func TestRenderAddsThePipelineOnlyWithAWindow(t *testing.T) {
 		t.Errorf("want the pipeline after the status sections:\n%s", out)
 	}
 	if got := activityCount(t, lines, "picked"); got != 1 {
-		t.Errorf("picked = %d, want the run read from vteam/.runs", got)
+		t.Errorf("picked = %d, want the run read from the runs directory", got)
 	}
 }

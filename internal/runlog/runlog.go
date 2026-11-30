@@ -1,4 +1,4 @@
-// Package runlog writes each run's output, colors stripped, to vteam/.logs/<agent>/<timestamp>.log.
+// Package runlog writes each run's output, colors stripped, to <project state>/logs/<agent>/<timestamp>.log.
 package runlog
 
 import (
@@ -18,12 +18,12 @@ func FormatFilename(t time.Time) string {
 	return strings.NewReplacer(":", "-", ".", "-").Replace(iso) + ".log"
 }
 
-func AgentDir(cwd, agent string) string {
-	return filepath.Join(cwd, "vteam", ".logs", agent)
-}
+func Dir(state string) string { return filepath.Join(state, "logs") }
 
-func Path(cwd, agent string, now time.Time) string {
-	return filepath.Join(AgentDir(cwd, agent), FormatFilename(now))
+func AgentDir(state, agent string) string { return filepath.Join(Dir(state), agent) }
+
+func Path(state, agent string, now time.Time) string {
+	return filepath.Join(AgentDir(state, agent), FormatFilename(now))
 }
 
 type RunLog struct {
@@ -33,10 +33,10 @@ type RunLog struct {
 }
 
 // Start opens the run log and attaches it to logger, so every line the logger prints is copied into it.
-func Start(cwd, agent string, now time.Time, logger *log.Logger) (*RunLog, error) {
+func Start(state, agent string, now time.Time, logger *log.Logger) (*RunLog, error) {
 	path := os.Getenv(Env)
 	if path == "" {
-		path = Path(cwd, agent, now)
+		path = Path(state, agent, now)
 	}
 	return Open(path, logger)
 }

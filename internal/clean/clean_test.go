@@ -33,11 +33,13 @@ type cleanupCall struct {
 
 func TestRun(t *testing.T) {
 	cwd := t.TempDir()
+	state := filepath.Join(cwd, "state")
 	_ = os.MkdirAll(filepath.Join(cwd, "vteam"), 0o755)
+	_ = os.MkdirAll(filepath.Join(cwd, ".wt"), 0o755)
 	_ = os.WriteFile(filepath.Join(cwd, "vteam", "vteam.config.json"), []byte(`{"worktreeDir":".wt","bogus":1}`), 0o644)
-	writeLock(t, cwd, "coder", os.Getpid())
-	writeLock(t, cwd, "improver", 999999)
-	_ = runstate.Write(cwd, model.RunState{RunID: "20200101-000000-coder", Agent: "coder", StartedAt: "2020-01-01T00:00:00Z", WorktreePath: "/wt/busy"})
+	writeLock(t, state, "coder", os.Getpid())
+	writeLock(t, state, "improver", 999999)
+	_ = runstate.Write(state, model.RunState{RunID: "20200101-000000-coder", Agent: "coder", StartedAt: "2020-01-01T00:00:00Z", WorktreePath: "/wt/busy"})
 
 	pid := strconv.Itoa(999999)
 	fake := taskstest.New(
@@ -48,22 +50,25 @@ func TestRun(t *testing.T) {
 	var calls []cleanupCall
 	var out bytes.Buffer
 	Run(context.Background(), Deps{
-		Cwd: cwd, Out: &out, Host: "box", IsAlive: lock.IsProcessAlive,
+		Cwd: cwd, State: state, Out: &out, Host: "box", IsAlive: lock.IsProcessAlive,
 		Cleanup: func(_ context.Context, _, dir string, inUse []string) ([]string, error) {
 			calls = append(calls, cleanupCall{dir, inUse})
-			return []string{"/wt/idle"}, nil
+			return []string{filepath.Join(dir, "idle")}, nil
 		},
 		Tasks: func() (tasks.Manager, error) { return fake, nil },
 	})
 
-	if diff := cmp.Diff([]cleanupCall{{".wt", []string{"/wt/busy"}}}, calls, cmp.AllowUnexported(cleanupCall{})); diff != "" {
+	central, legacy := filepath.Join(state, "worktrees"), filepath.Join(cwd, ".wt")
+	wantCalls := []cleanupCall{{central, []string{"/wt/busy"}}, {legacy, []string{"/wt/busy"}}}
+	if diff := cmp.Diff(wantCalls, calls, cmp.AllowUnexported(cleanupCall{})); diff != "" {
 		t.Error(diff)
 	}
 	want := `=== vteam clean ===
 
 Kept 1 worktree(s) in use by a running agent.
-Removed 1 worktree(s):
-  /wt/idle
+Removed 2 worktree(s):
+  ` + filepath.Join(central, "idle") + `
+  ` + filepath.Join(legacy, "idle") + `
 Broke stale lock: improver.lock
 Returned 1 orphaned task(s) to todo:
   A Dead claim
@@ -80,19 +85,19 @@ Done.
 	if fake.Task("A").Status != "todo" {
 		t.Error("orphaned task not released")
 	}
-	if _, err := os.Stat(filepath.Join(runstate.LocksDir(cwd), "coder.lock")); err != nil {
+	if _, err := os.Stat(filepath.Join(runstate.LocksDir(state), "coder.lock")); err != nil {
 		t.Error("live lock was broken")
 	}
 }
 
 func TestRunOnAQuietProject(t *testing.T) {
-	cwd := t.TempDir()
-	_ = os.MkdirAll(runstate.LocksDir(cwd), 0o755)
+	cwd, state := t.TempDir(), t.TempDir()
+	_ = os.MkdirAll(runstate.LocksDir(state), 0o755)
 	var out bytes.Buffer
 	Run(context.Background(), Deps{
-		Cwd: cwd, Out: &out, IsAlive: lock.IsProcessAlive,
+		Cwd: cwd, State: state, Out: &out, IsAlive: lock.IsProcessAlive,
 		Cleanup: func(_ context.Context, _, dir string, _ []string) ([]string, error) {
-			if dir != ".vteam-worktrees" {
+			if dir != filepath.Join(state, "worktrees") {
 				t.Errorf("default worktree dir = %q", dir)
 			}
 			return nil, nil

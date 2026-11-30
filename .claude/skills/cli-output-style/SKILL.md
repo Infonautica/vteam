@@ -15,7 +15,7 @@ All vteam terminal output goes through `internal/log` (layout: the `Logger` meth
 
 | Helper | Output | Use for |
 | --- | --- | --- |
-| `Banner(title, detail)` / `FormatBanner` | `vteam ▸ <title>   <muted detail>` (in color, `vteam` is a Brand badge) | First line of every command. `title` is the command or agent name. `detail` is the log path (`log: vteam/.logs/...`), pid, or scope (`aven: <project> · label: <label>`). |
+| `Banner(title, detail)` / `FormatBanner` | `vteam ▸ <title>   <muted detail>` (in color, `vteam` is a Brand badge) | First line of every command. `title` is the command or agent name. `detail` is the log path (`log: ~/.local/state/vteam/projects/<project>/logs/...`, shortened with `statedir.Short`), pid, or scope (`aven: <project> · label: <label>`). |
 | `Section(title)` / `FormatSection` | blank line + `▍ Title  ────` (Brand marker, bold title, Rule-colored rule, up to 72 cols; the TUI redraws it to the full pane width) | Phases of a streaming command (`Setup`, `Agent: <name>`, `Result`, `Cleanup`) or groups in a snapshot (`Running`, `Up next`, `Waiting on you`). Title Case. A count goes in parentheses: `Awaiting merge (3)`. |
 | `Step(text)` | ` 00:12 │ • text` | A neutral progress step or a decision ("lock acquired", "picked task …", "nothing to do"). |
 | `OK(text)` | ` 00:12 │ ✓ text` | Something succeeded or changed state as intended. |
@@ -96,7 +96,7 @@ func foo(ctx context.Context, dir string) error {
 
 Returning `log.ErrReported` makes `main` exit 1 without printing the error a second time.
 
-A command that runs unattended (from the scheduler) writes a run log with `runlog.Start`, which copies every line the logger prints into `vteam/.logs/<name>/` with colors stripped. Pass a different name only when the log directory must differ from the command name (`ensure-merge` logs to `merge-ensurer`).
+A command that runs unattended (from the scheduler) writes a run log with `runlog.Start`, which copies every line the logger prints into `logs/<name>/` in the project state directory with colors stripped. Pass a different name only when the log directory must differ from the command name (`ensure-merge` logs to `merge-ensurer`).
 
 ## Snapshot skeleton
 

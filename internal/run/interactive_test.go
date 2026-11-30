@@ -31,7 +31,7 @@ func (h *harness) mustHandOff() session.Session {
 	if err := h.runInteractive(); err != nil {
 		h.t.Fatalf("run failed: %v\n%s", err, h.out.String())
 	}
-	sessions := session.List(h.cwd)
+	sessions := session.List(h.state)
 	if len(sessions) != 1 {
 		h.t.Fatalf("sessions = %+v", sessions)
 	}
@@ -104,8 +104,8 @@ func TestInteractiveHandOff(t *testing.T) {
 	requireContains(t, readText(t, opened.PromptFile), "## Your Task", "It is broken.", "## Interactive Session",
 		"vteam submit --project "+h.cwd+" --session "+s.RunID)
 	requireNotContains(t, readText(t, opened.PromptFile), "Output ONLY valid JSON")
-	requireContains(t, readText(t, opened.ConfigFile), `agent: "claude --append-system-prompt-file `+session.SystemPromptPath(h.cwd, s.RunID)+` --model sonnet"`)
-	requireContains(t, readText(t, session.SystemPromptPath(h.cwd, s.RunID)), "You are a test agent.")
+	requireContains(t, readText(t, opened.ConfigFile), `agent: "claude --append-system-prompt-file `+session.SystemPromptPath(h.state, s.RunID)+` --model sonnet"`)
+	requireContains(t, readText(t, session.SystemPromptPath(h.state, s.RunID)), "You are a test agent.")
 
 	claim := h.lastUpdate()
 	if claim.Status != "active" || claim.Metadata["claimed-session"] != s.RunID || claim.Metadata["claimed-pid"] != "" {
@@ -114,7 +114,7 @@ func TestInteractiveHandOff(t *testing.T) {
 	if len(h.tasks.Updates()) != 1 || len(h.git.removed) != 0 || len(h.workmux.removed) != 0 {
 		t.Errorf("settled the hand-off: updates %+v removed %v %v", h.tasks.Updates(), h.git.removed, h.workmux.removed)
 	}
-	if _, err := os.Stat(filepath.Join(LocksDir(h.cwd), "test-agent.lock")); err == nil {
+	if _, err := os.Stat(filepath.Join(LocksDir(h.state), "test-agent.lock")); err == nil {
 		t.Error("agent lock still held")
 	}
 	requireContains(t, h.out.String(), "session open in workmux window "+s.Handle, "tmux attach -t vteam-test")
@@ -137,7 +137,7 @@ func TestInteractiveHandOffInsideTmuxOpensInTheUsersSession(t *testing.T) {
 	}
 	requireNotContains(t, h.out.String(), "tmux attach")
 
-	s := session.List(h.cwd)[0]
+	s := session.List(h.state)[0]
 	if !s.InUserSession {
 		t.Fatalf("session = %+v", s)
 	}
@@ -210,7 +210,7 @@ func TestInteractiveSubmit(t *testing.T) {
 			t.Error(diff)
 		}
 		requireContains(t, h.out.String(), "worktree removed, close the session's window when you are done")
-		saved, _ := session.Load(h.cwd, s.RunID)
+		saved, _ := session.Load(h.state, s.RunID)
 		if saved.Status != session.Submitted {
 			t.Errorf("status = %s", saved.Status)
 		}
@@ -249,7 +249,7 @@ func TestInteractiveSubmit(t *testing.T) {
 		if len(h.tasks.Updates()) != 1 {
 			t.Errorf("task updated: %+v", h.tasks.Updates())
 		}
-		saved, _ := session.Load(h.cwd, s.RunID)
+		saved, _ := session.Load(h.state, s.RunID)
 		if saved.Status != session.Open {
 			t.Errorf("status = %s", saved.Status)
 		}
@@ -284,7 +284,7 @@ func TestInteractiveTaskFindings(t *testing.T) {
 	if !s.Scratch || s.PushBranch != s.Branch {
 		t.Errorf("session = %+v", s)
 	}
-	requireContains(t, readText(t, session.PromptPath(h.cwd, s.RunID)), `"type": "tasks"`)
+	requireContains(t, readText(t, session.PromptPath(h.state, s.RunID)), `"type": "tasks"`)
 	writeFile(t, filepath.Join(s.WorktreePath, "stray.ts"), "edit")
 
 	finding := func(title string) obj {
@@ -315,7 +315,7 @@ func TestInteractiveFollowUpPushesToThePRBranch(t *testing.T) {
 	if s.Branch != "vteam-session/"+s.RunID || s.PushBranch != prBranch || s.RemoteSHA != "remote-"+prBranch+"-sha" {
 		t.Errorf("session = %+v", s)
 	}
-	requireContains(t, readText(t, session.PromptPath(h.cwd, s.RunID)), "## Existing Pull Request", `"threadReplies"`)
+	requireContains(t, readText(t, session.PromptPath(h.state, s.RunID)), "## Existing Pull Request", `"threadReplies"`)
 
 	writeFile(t, filepath.Join(s.WorktreePath, "thing.ts"), "fixed")
 	if _, err := h.submit(s, jsonText(obj{"status": "completed", "summary": "s", "commitMessage": obj{"subject": "vteam: x", "body": ""},
@@ -343,8 +343,8 @@ func TestInteractiveOpenFailureReleasesEverything(t *testing.T) {
 	if diff := cmp.Diff(tasks.SessionClaimKeys, h.lastUpdate().RemoveMetadata); diff != "" {
 		t.Error(diff)
 	}
-	if len(h.workmux.removed) != 1 || len(session.List(h.cwd)) != 0 {
-		t.Errorf("removed %v sessions %+v", h.workmux.removed, session.List(h.cwd))
+	if len(h.workmux.removed) != 1 || len(session.List(h.state)) != 0 {
+		t.Errorf("removed %v sessions %+v", h.workmux.removed, session.List(h.state))
 	}
 }
 
@@ -355,15 +355,15 @@ func TestInteractiveMemoryFactsAreRecordedOnFinalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, statErr := os.Stat(memory.FactsPath(h.cwd, "test-agent")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(memory.FactsPath(h.state, "test-agent")); !os.IsNotExist(statErr) {
 		t.Error("facts recorded before finalize")
 	}
-	saved, err := session.Load(h.cwd, s.RunID)
+	saved, err := session.Load(h.state, s.RunID)
 	if err != nil || !cmp.Equal(saved.MemoryFacts, []string{"uses just"}) {
 		t.Fatalf("saved = %+v err %v", saved, err)
 	}
 	h.finalize(saved)
-	if got := readText(t, memory.FactsPath(h.cwd, "test-agent")); got != "- uses just\n" {
+	if got := readText(t, memory.FactsPath(h.state, "test-agent")); got != "- uses just\n" {
 		t.Errorf("facts = %q", got)
 	}
 }

@@ -44,7 +44,7 @@ func abandonedSession(t *testing.T, repo, runID string) Session {
 }
 
 func cleaner(repo string, wm *fakeWorkmux) Cleaner {
-	return Cleaner{Cwd: repo, Git: git.New(log.Discard()), Workmux: wm}
+	return Cleaner{Cwd: repo, State: repo, Git: git.New(log.Discard()), Workmux: wm}
 }
 
 func TestLeftoversReportUnsavedWork(t *testing.T) {

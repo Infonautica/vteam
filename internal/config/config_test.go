@@ -153,7 +153,7 @@ func TestAgentConfigSchema(t *testing.T) {
 
 func TestVteamConfigSchema(t *testing.T) {
 	base := func() obj {
-		return obj{"baseBranch": "main", "platform": "github", "worktreeDir": ".w", "tasks": obj{"maxRetries": 3.0, "project": "app"}}
+		return obj{"baseBranch": "main", "platform": "github", "tasks": obj{"maxRetries": 3.0, "project": "app"}}
 	}
 	t.Run("defaults label to vteam and the merge ensurer label", func(t *testing.T) {
 		cfg, issues := ParseConfig(base())
@@ -364,7 +364,7 @@ func writeConfig(t *testing.T, cwd string, v any) {
 }
 
 func TestLoad(t *testing.T) {
-	valid := obj{"baseBranch": "main", "platform": "github", "worktreeDir": ".vteam-worktrees", "tasks": obj{"maxRetries": 3, "project": "app"}}
+	valid := obj{"baseBranch": "main", "platform": "github", "tasks": obj{"maxRetries": 3, "project": "app"}}
 
 	t.Run("throws when vteam.config.json does not exist", func(t *testing.T) {
 		_, err := Load(t.TempDir())
@@ -378,7 +378,7 @@ func TestLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := &Config{BaseBranch: "main", Platform: model.GitHub, WorktreeDir: ".vteam-worktrees",
+		want := &Config{BaseBranch: "main", Platform: model.GitHub,
 			Tasks:        Tasks{MaxRetries: 3, Project: "app", Label: "vteam"},
 			MergeEnsurer: MergeEnsurer{Label: DefaultChangesRequestedLabel}}
 		if diff := cmp.Diff(want, cfg); diff != "" {
@@ -400,7 +400,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("throws with field path on invalid platform", func(t *testing.T) {
 		cwd := t.TempDir()
-		writeConfig(t, cwd, obj{"baseBranch": "main", "platform": "bitbucket", "worktreeDir": ".w", "tasks": obj{"maxRetries": 3, "project": "app"}})
+		writeConfig(t, cwd, obj{"baseBranch": "main", "platform": "bitbucket", "tasks": obj{"maxRetries": 3, "project": "app"}})
 		_, err := Load(cwd)
 		requireErrorContaining(t, err, "  - platform: Invalid option")
 	})
@@ -414,7 +414,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("reports multiple errors at once", func(t *testing.T) {
 		cwd := t.TempDir()
-		writeConfig(t, cwd, obj{"worktreeDir": ".w", "tasks": obj{"maxRetries": 3, "project": "app"}})
+		writeConfig(t, cwd, obj{"tasks": obj{"maxRetries": 3, "project": "app"}})
 		_, err := Load(cwd)
 		requireErrorContaining(t, err, "invalid vteam.config.json:\n  - baseBranch: Invalid input: expected string, received undefined\n  - platform:")
 	})
@@ -486,7 +486,7 @@ func TestValidatorTypeErrors(t *testing.T) {
 			}
 		})
 	}
-	base := obj{"baseBranch": "main", "platform": "github", "worktreeDir": ".w", "tasks": obj{"maxRetries": "3", "project": "p"}}
+	base := obj{"baseBranch": "main", "platform": "github", "tasks": obj{"maxRetries": "3", "project": "p"}}
 	if _, issues := ParseConfig(base); len(issues) == 0 || issues[0].Message != "Invalid input: expected number, received string" {
 		t.Errorf("issues = %v", issues)
 	}

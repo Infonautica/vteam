@@ -32,7 +32,9 @@ type CleanupWorkmux interface {
 
 // Cleaner removes the worktrees and local branches of abandoned sessions.
 type Cleaner struct {
-	Cwd     string
+	Cwd string
+	// State is the project state directory the sessions live in.
+	State   string
 	Git     CleanupGit
 	Workmux CleanupWorkmux
 }
@@ -52,7 +54,7 @@ type CleanupResult struct {
 // Leftovers lists the abandoned sessions, oldest first.
 func (c Cleaner) Leftovers(ctx context.Context) []Leftover {
 	var leftovers []Leftover
-	for _, s := range List(c.Cwd) {
+	for _, s := range List(c.State) {
 		if s.Status == Abandoned {
 			leftovers = append(leftovers, c.inspect(ctx, s))
 		}
@@ -102,12 +104,12 @@ func (c Cleaner) remove(ctx context.Context, l Leftover) error {
 			return fmt.Errorf("worktree %s could not be removed", l.WorktreePath)
 		}
 	}
-	for _, p := range []string{SystemPromptPath(c.Cwd, l.RunID), PromptPath(c.Cwd, l.RunID), WorkmuxConfigPath(c.Cwd, l.RunID)} {
+	for _, p := range []string{SystemPromptPath(c.State, l.RunID), PromptPath(c.State, l.RunID), WorkmuxConfigPath(c.State, l.RunID)} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
 	s := l.Session
 	s.Status = Removed
-	return Save(c.Cwd, s)
+	return Save(c.State, s)
 }

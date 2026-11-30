@@ -27,7 +27,7 @@ exec aven list --project fail --status todo --json
 stdout 'Flaky test'
 
 -- vteam.config.json --
-{"baseBranch":"main","platform":"github","worktreeDir":".wt","tasks":{"maxRetries":3,"project":"fail"}}
+{"baseBranch":"main","platform":"github","tasks":{"maxRetries":3,"project":"fail"}}
 -- improver.json --
 {"output":"task"}
 -- fixer.json --

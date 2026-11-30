@@ -43,27 +43,27 @@ func TestErrorPaths(t *testing.T) {
 		}{g, run}
 	}
 	add("create: fetch fails", []string{"fetch"}, func(g *Git) error {
-		_, err := g.CreateWorktree(ctx, dir, "t", "main", ".wt")
+		_, err := g.CreateWorktree(ctx, dir, "t", "main", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("create: worktree add fails", []string{"worktree add"}, func(g *Git) error {
-		_, err := g.CreateWorktree(ctx, dir, "t", "main", ".wt")
+		_, err := g.CreateWorktree(ctx, dir, "t", "main", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("create: prune fails", []string{"worktree remove", "worktree prune"}, func(g *Git) error {
-		_, err := g.CreateWorktree(ctx, dir, "t", "main", ".wt")
+		_, err := g.CreateWorktree(ctx, dir, "t", "main", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("checkout: fetch fails", []string{"fetch"}, func(g *Git) error {
-		_, err := g.CheckoutWorktree(ctx, dir, "b", ".wt")
+		_, err := g.CheckoutWorktree(ctx, dir, "b", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("checkout: worktree add fails", []string{"worktree add"}, func(g *Git) error {
-		_, err := g.CheckoutWorktree(ctx, dir, "b", ".wt")
+		_, err := g.CheckoutWorktree(ctx, dir, "b", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("checkout: rev-parse fails", []string{"rev-parse"}, func(g *Git) error {
-		_, err := g.CheckoutWorktree(ctx, dir, "b", ".wt")
+		_, err := g.CheckoutWorktree(ctx, dir, "b", filepath.Join(dir, ".wt"))
 		return err
 	})
 	add("merge: fetch fails", []string{"fetch"}, func(g *Git) error {
@@ -75,7 +75,7 @@ func TestErrorPaths(t *testing.T) {
 		return err
 	})
 	add("list fails", []string{"worktree list"}, func(g *Git) error {
-		_, err := g.CleanupOrphaned(ctx, dir, ".wt", nil)
+		_, err := g.CleanupOrphaned(ctx, dir, filepath.Join(dir, ".wt"), nil)
 		return err
 	})
 	add("push: rev-parse fails", []string{"rev-parse"}, func(g *Git) error {
@@ -141,5 +141,19 @@ func TestSleepHonorsTheContext(t *testing.T) {
 	cancel()
 	if err := sleep(cctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestWorktreeDirsMustBeAbsolute(t *testing.T) {
+	g := New(log.Discard())
+	ctx := context.Background()
+	if _, err := g.CreateWorktree(ctx, t.TempDir(), "t", "main", ".wt"); err == nil || !strings.Contains(err.Error(), "not an absolute path") {
+		t.Errorf("CreateWorktree: %v", err)
+	}
+	if _, err := g.CheckoutWorktree(ctx, t.TempDir(), "b", ".wt"); err == nil || !strings.Contains(err.Error(), "not an absolute path") {
+		t.Errorf("CheckoutWorktree: %v", err)
+	}
+	if _, err := g.FindOrphaned(ctx, t.TempDir(), ".wt", nil); err == nil {
+		t.Error("FindOrphaned accepted a relative directory")
 	}
 }

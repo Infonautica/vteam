@@ -38,6 +38,8 @@ type Project struct {
 	Label    string
 	Branch   string
 	Dir      string
+	// State is the project's state directory (runs, logs, memory, sessions, worktrees).
+	State string
 }
 
 type Deps struct {

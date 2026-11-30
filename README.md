@@ -108,9 +108,9 @@ vteam status
 vteam cron disable improver
 ```
 
-Enabled crons live in `vteam/.cron/schedules.json`. That file is local to your machine, and its directory has its own `.gitignore`. The scheduler rereads it every 2 seconds, so enabling, changing, or disabling a cron takes effect without a restart. When no crons are left enabled and no scheduled run is still going, the scheduler stops on its own. Enabled crons survive a scheduler stop or a reboot: they show as paused until the scheduler starts again (`vteam cron start`, or `S` in the TUI).
+Enabled crons are local to your machine and live in the project's [state directory](#where-vteam-keeps-its-state). One scheduler runs the crons of every vteam project on the machine, so you start it once, from anywhere. It rereads the enabled crons every 2 seconds, so enabling, changing, or disabling a cron takes effect without a restart. When no crons are left enabled and no scheduled run is still going, the scheduler stops on its own. Enabled crons survive a scheduler stop or a reboot: they show as paused until the scheduler starts again (`vteam cron start`, or `S` in the TUI).
 
-`vteam cron start` is a foreground process — stop it with Ctrl+C. A scheduler the TUI starts runs in the background and writes its output to `vteam/.cron/scheduler.log`. While a scheduler runs it writes its pid to `vteam/.locks/cron.pid`; a second `vteam cron start` in the same project refuses to start, and `vteam status` uses the file to report whether the scheduler is up. If an agent is still running when its next cron tick fires, the tick is skipped. Cron expressions have 5 fields (minute hour day month weekday) and support ranges, steps, lists, month and weekday names, and `7` for Sunday; `L` and `#` are not supported. When both day-of-month and day-of-week are set, either one matching fires the job. Each scheduled run writes its own log file, the same as a manual `vteam run` (see [Logs](#logs)). The scheduler prints the job table from `vteam status`, then one line per job start, finish, failure, stop, or skipped tick, stamped with the time of day; starts and failures include the path to that run's log file.
+`vteam cron start` is a foreground process — stop it with Ctrl+C. A scheduler the TUI starts runs in the background and writes its output to `~/.local/state/vteam/scheduler/scheduler.log`. While a scheduler runs it writes its pid to `~/.local/state/vteam/scheduler/cron.pid`; a second `vteam cron start` refuses to start, and `vteam status` uses the file to report whether the scheduler is up. If an agent is still running when its next cron tick fires, the tick is skipped. Cron expressions have 5 fields (minute hour day month weekday) and support ranges, steps, lists, month and weekday names, and `7` for Sunday; `L` and `#` are not supported. When both day-of-month and day-of-week are set, either one matching fires the job. Each scheduled run writes its own log file, the same as a manual `vteam run` (see [Logs](#logs)). The scheduler prints the job table of every project (each job as `<project>/<agent>`), then one line per job start, finish, failure, stop, or skipped tick, stamped with the time of day; starts and failures include the path to that run's log file.
 
 ## Commands
 
@@ -143,7 +143,7 @@ vteam/
 │       └── MEMORY.md
 ```
 
-Sets `tasks.project` in the config to the current directory name. Also adds `.vteam-worktrees/` and vteam's local state directories (`vteam/.locks/`, `vteam/.logs/`, `vteam/.runs/`, `vteam/.memory/`) to `.gitignore`. Tasks live in aven, not in the repo — the real shared artifacts are the PRs that the coder creates.
+Sets `tasks.project` in the config to the current directory name and registers the project (see [Where vteam keeps its state](#where-vteam-keeps-its-state)). It does not touch `.gitignore`: vteam writes nothing into the repository at runtime. Tasks live in aven, not in the repo — the real shared artifacts are the PRs that the coder creates.
 
 Will refuse to run if `vteam/` already exists.
 
@@ -175,7 +175,7 @@ vteam run coder --task APP-7KQ9
 3. When you are done, run `/vteam-submit` in the session (install it with `vteam skill install`). Claude pipes its `AgentOutput` JSON to `vteam submit`, which validates it (Claude fixes and resubmits on errors), commits any uncommitted changes, pushes (commits you made yourself are pushed too), opens or updates the PR, settles the task, and creates one task per finding for task-producing agents (`"content": {"type": "tasks", "body": [...]}`). Then a detached `vteam session finalize` runs the on-finish hook and memory curation and closes the window with `workmux remove`, which also removes the worktree and its local branch. A window in the `vteam-<tasks.project>` session (run started outside tmux) is not closed, because killing a session's last window would detach you from it; vteam removes the worktree and you close the window. If submit fails (a rejected push, say), the session stays open and you can submit again.
 4. Closing the window without submitting abandons the session. The next `vteam ensure-merge` marks it abandoned and returns its task to `todo` with a note. The worktree is kept. To remove it, press `c` on the TUI's Overview tab: a confirmation popup lists the abandoned sessions and removes their worktrees and local branches. Sessions with uncommitted changes or unsubmitted commits are kept unless you choose to discard that work. You can also run `workmux remove <handle>` yourself. An abandoned session cannot be submitted.
 
-Agents without `worktree: true` still get a worktree to host the session, but nothing is committed from it. Sessions are recorded in `vteam/.sessions/` (gitignored). `vteam status` lists open sessions and abandoned ones whose worktree still exists, and the TUI sidebar shows `◆N` next to an agent with open sessions.
+Agents without `worktree: true` still get a worktree to host the session, but nothing is committed from it. Sessions are recorded in the project's state directory (`sessions/`). `vteam status` lists open sessions and abandoned ones whose worktree still exists, and the TUI sidebar shows `◆N` next to an agent with open sessions.
 
 ```bash
 vteam run coder --interactive
@@ -184,13 +184,13 @@ vteam run improver --interactive --focus "the auth module"
 
 ### Logs
 
-Every `vteam run <agent>` writes its full output to a new file at `vteam/.logs/<agent>/<ISO-timestamp>.log`, whether you start it by hand, from the TUI, or the scheduler starts it. The output still goes to your terminal; the log file gets a copy of it. This includes Claude's tool calls, orchestrator messages, the ON_FINISH hook and memory curation, plus the error if the run crashes. The path is printed when the run starts.
+Every `vteam run <agent>` writes its full output to a new file at `logs/<agent>/<ISO-timestamp>.log` in the project's [state directory](#where-vteam-keeps-its-state), whether you start it by hand, from the TUI, or the scheduler starts it. The output still goes to your terminal; the log file gets a copy of it. This includes Claude's tool calls, orchestrator messages, the ON_FINISH hook and memory curation, plus the error if the run crashes. The path is printed when the run starts.
 
 The output is grouped into sections (Setup, Agent, Result, hooks, Cleanup), and each line starts with the time since the run started. Glyphs mark the kind of line: `•` orchestrator step, `❯` Claude text, `⚙` tool call, `✓` success, `!` warning, `✗` error (including failed tool calls). In a terminal the output is colored and tool inputs are cut to one line. The log file has no colors and keeps the full tool input. Set `NO_COLOR=1` to turn colors off, or `FORCE_COLOR=1` to force them on.
 
 ### `vteam run improver`
 
-1. Acquires an advisory lock (`vteam/.locks/improver.lock`)
+1. Acquires an advisory lock (`locks/improver.lock` in the project's state directory)
 2. Reads the agent prompt from `vteam/agents/improver/AGENT.md`
 3. Lists all vteam-labelled tasks in the aven project (every status) and injects them into the prompt so Claude knows what's already been found
 4. Spawns `claude -p` — Claude scans the codebase and returns findings as structured JSON
@@ -201,9 +201,9 @@ Claude is read-only — it scans and reports. The orchestrator owns all file cre
 
 ### `vteam run coder`
 
-1. Acquires an advisory lock (`vteam/.locks/coder.lock`)
-2. Under a short-lived claim lock shared by all agents (`vteam/.locks/task-claim.lock`), picks the highest-severity ready task routed to it from aven (`aven list --status todo --ready` filtered by its `taskFilter`, see [Routing tasks to agents](#routing-tasks-to-agents); oldest first within a severity; skips tasks that have failed `maxRetries` times), or the task given with `--task`, and sets it to `active` with `claimed-*` metadata
-3. Fetches the base branch and creates a git worktree at `.vteam-worktrees/vteam/<task-title-slug>-<runId>` branched from `origin/<baseBranch>`, so the branch starts from the latest remote code and never picks up unpushed local commits
+1. Acquires an advisory lock (`locks/coder.lock` in the project's state directory)
+2. Under a short-lived claim lock shared by all agents (`locks/task-claim.lock`), picks the highest-severity ready task routed to it from aven (`aven list --status todo --ready` filtered by its `taskFilter`, see [Routing tasks to agents](#routing-tasks-to-agents); oldest first within a severity; skips tasks that have failed `maxRetries` times), or the task given with `--task`, and sets it to `active` with `claimed-*` metadata
+3. Fetches the base branch and creates a git worktree at `worktrees/vteam/<task-title-slug>-<runId>` in the project's state directory, branched from `origin/<baseBranch>`, so the branch starts from the latest remote code and never picks up unpushed local commits
 4. Builds the prompt with the task description, the task's aven notes (including summaries from earlier attempts), existing task titles, and agent instructions
 5. Spawns `claude -p` in the worktree — Claude implements the fix and returns a commit message as structured JSON
 6. If Claude reported changes:
@@ -246,7 +246,7 @@ A coder task is `done` once its PR is open, but the PR still has to get through 
 | open, conflicting with its base branch | Moves the task to `todo` with a note. The coder [merges the base branch and resolves the conflicts](#following-up-on-review-comments) |
 | open, otherwise | Nothing. Review comments alone never reopen a task; only the label you add does |
 
-The label is removed before the task is reopened. If that removal fails, the task stays `done` and the next run tries again. Removing it first means a label left behind can never reopen the task over and over. While GitHub or GitLab is still working out whether a PR is mergeable, conflicts are skipped until a later run. To run the ensurer on a schedule, enable its cron (`vteam cron enable merge-ensurer`, or the TUI). `mergeEnsurer.cron` is its default pattern. Each run writes a log to `vteam/.logs/merge-ensurer/`.
+The label is removed before the task is reopened. If that removal fails, the task stays `done` and the next run tries again. Removing it first means a label left behind can never reopen the task over and over. While GitHub or GitLab is still working out whether a PR is mergeable, conflicts are skipped until a later run. To run the ensurer on a schedule, enable its cron (`vteam cron enable merge-ensurer`, or the TUI). `mergeEnsurer.cron` is its default pattern. Each run writes a log to `logs/merge-ensurer/` in the project's state directory.
 
 ### `vteam status`
 
@@ -259,6 +259,12 @@ Shows what is happening now and what will happen next. It reads local state and 
 - **Waiting on you** — what needs a human. First what's broken: agents whose `agent.json` fails to load, `todo` tasks no agent's `taskFilter` matches, `todo` tasks at `maxRetries`, `active` tasks whose claiming process on this machine is dead or that have no vteam claim, and worktrees no running agent is using. Then the 5 oldest tasks to triage (in `inbox`) and PRs to review (open, not yet merged), each with how long it has waited, flagged `!` after a day.
 
 For the full task list, use aven (`aven list --label vteam`).
+
+`vteam status --all` shows the same for every registered project, from any directory: one Scheduler section with every project's crons, then each project's sections with the project name in their titles (`my-app · Running`).
+
+### `vteam projects`
+
+Lists the vteam projects registered on this machine, each with its repository and state directory. It flags projects whose repository is gone, and projects whose `tasks.project` changed (their state moves on the next vteam command in that repository, unless another repository already uses the new name). `vteam projects prune` forgets the projects whose repository is gone and deletes their state directories, including their logs and memory.
 
 ### `vteam` (interactive TUI)
 
@@ -302,7 +308,7 @@ The top-right corner shows the aven project, task label, and git branch.
 
 ### `vteam clean`
 
-Removes the git worktrees under `worktreeDir` that no running agent is using; a worktree belongs to a running agent when that agent's lock is held by a live process and its current run state in `vteam/.runs/` points at it. It also breaks stale locks (held by a dead process, or missing their info file and older than 30 minutes) and returns orphaned tasks to `todo`: tasks that are `active` with a claim from this machine whose process is no longer running. Tasks claimed on another machine and `active` tasks without a vteam claim are listed but left alone. Run this after a crash or if a lock is stuck.
+Removes the git worktrees in the project's state directory (and in the `.vteam-worktrees/` directory older versions used, if it is still there) that no running agent is using; a worktree belongs to a running agent when that agent's lock is held by a live process and its current run state points at it. It also breaks stale locks (held by a dead process, or missing their info file and older than 30 minutes) and returns orphaned tasks to `todo`: tasks that are `active` with a claim from this machine whose process is no longer running. Tasks claimed on another machine and `active` tasks without a vteam claim are listed but left alone. Run this after a crash or if a lock is stuck.
 
 ### `vteam skill install`
 
@@ -314,6 +320,23 @@ Idempotent — re-running updates stale symlinks and skips already-installed one
 
 Removes the symlinks created by `vteam skill install`. Only removes symlinks — the source files in the repo are untouched.
 
+## Where vteam keeps its state
+
+vteam writes nothing into your repository at runtime, so there is nothing to gitignore. Logs, run state, locks, agent memory, interactive sessions, enabled crons, and worktrees all live in one directory per user: `~/.local/state/vteam` (or `$XDG_STATE_HOME/vteam`; set `VTEAM_STATE_DIR` to put it somewhere else).
+
+```
+~/.local/state/vteam/
+├── projects.json              every project: its tasks.project and repository
+├── scheduler/                 cron.pid, scheduler.log (one scheduler for all projects)
+└── projects/<tasks.project>/
+    ├── logs/  runs/  locks/  memory/  sessions/  worktrees/
+    └── schedules.json         enabled crons
+```
+
+A project is identified by its `tasks.project`, and registers itself the first time a vteam command runs in it. Two repositories cannot use the same `tasks.project`: vteam refuses the second one. Git worktrees of one repository count as the same repository and share its state. If you move a repository, its state follows it on the next command. If you rename `tasks.project`, its state directory is renamed too.
+
+Upgrading from a version that kept state in the repository: the next vteam command in the project moves `vteam/.runs`, `.logs`, `.memory`, `.sessions`, and `.cron` into the state directory (it waits while a run of the older version is still going). Worktrees in `.vteam-worktrees/` stay where they are, and `vteam clean` still removes them when unused. The `worktreeDir` setting is no longer used. Once `.vteam-worktrees/` is gone, you can drop vteam's lines from `.gitignore`.
+
 ## Configuration
 
 ### `vteam.config.json`
@@ -324,7 +347,6 @@ Global settings live in `vteam/vteam.config.json`:
 {
   "baseBranch": "main",
   "platform": "github",
-  "worktreeDir": ".vteam-worktrees",
   "tasks": {
     "maxRetries": 3,
     "project": "my-app",
@@ -341,7 +363,6 @@ Global settings live in `vteam/vteam.config.json`:
 | ------------------ | --------------------------------------------------------------------------------------- |
 | `baseBranch`       | Branch to create worktrees from and target PRs against                                  |
 | `platform`         | `"github"` or `"gitlab"` — determines which CLI (`gh` / `glab`) is used for PR creation |
-| `worktreeDir`      | Where worktrees are created (relative to repo root). Gitignored.                        |
 | `tasks.maxRetries` | How many times the coder retries a failing task before skipping it                      |
 | `tasks.project`    | Required. The aven project vteam's tasks live in. aven creates it on the first task. `vteam init` sets it to the current directory name. |
 | `tasks.label`      | Default `"vteam"`. vteam only sees and picks up tasks carrying this label. Created automatically. |
@@ -499,7 +520,7 @@ Because tasks live in aven, you can triage them with `aven tui` or the `aven` CL
 | notes                  | One per run that returned output: `<agent>: <status>`, the agent's summary, blocker reason and PR URL if any. All notes, yours included, are shown to the agent that next picks the task |
 | metadata `claimed-by`, `claimed-pid`, `claimed-host` | Run ID, process ID and hostname of the run working the task. Set with `active`, removed when the task leaves `active` |
 
-Tasks are referenced by their aven ref (e.g. `APP-7KQ9`); run state files in `vteam/.runs/` record it as `taskRef`. Refs are local to aven, so vteam keeps them out of branch names and PRs.
+Tasks are referenced by their aven ref (e.g. `APP-7KQ9`); run state files (`runs/` in the state directory) record it as `taskRef`. Refs are local to aven, so vteam keeps them out of branch names and PRs.
 
 ### Severity levels
 
@@ -517,8 +538,8 @@ Claude returns findings as structured JSON; the orchestrator creates the actual 
 
 Agents can maintain persistent memory across runs. Place a `MEMORY.md` file alongside `AGENT.md` to enable it. Memory has two parts:
 
-- **Durable facts** (`vteam/.memory/<agent-name>/facts.md`) — things that stay true across runs: project conventions, rejected findings and why, mechanisms the project already has. The agent returns new ones in `memoryFacts`, and vteam appends them as `- ` lines, skipping exact duplicates. No LLM ever rewrites this file, so a fact stays until you delete it. `vteam status` asks you to prune it once it passes 50 lines.
-- **Rolling log** (`vteam/.memory/<agent-name>/store.md`) — what recent runs did. The agent returns `memoryUpdate`, and a curation agent merges it into the log following the rules in `MEMORY.md`:
+- **Durable facts** (`memory/<agent-name>/facts.md` in the state directory) — things that stay true across runs: project conventions, rejected findings and why, mechanisms the project already has. The agent returns new ones in `memoryFacts`, and vteam appends them as `- ` lines, skipping exact duplicates. No LLM ever rewrites this file, so a fact stays until you delete it. `vteam status` asks you to prune it once it passes 50 lines.
+- **Rolling log** (`memory/<agent-name>/store.md`) — what recent runs did. The agent returns `memoryUpdate`, and a curation agent merges it into the log following the rules in `MEMORY.md`:
 
 ```markdown
 Keep a running list of areas scanned and key patterns observed.
@@ -536,7 +557,7 @@ The curation agent's model and tools go in the `memory` section of `agent.json`,
 3. After the run, the orchestrator appends the new facts to `facts.md`
 4. If there is a `memoryUpdate`, a small curation agent merges it into the log according to the MEMORY.md rules (it never sees the facts), and the orchestrator writes the result back to `store.md` (full replacement)
 
-Memory files are stored in `vteam/.memory/` and are gitignored — they are local workflow state. The curation agent failure is non-fatal and does not affect the agent run's exit status.
+Memory files live in the project's [state directory](#where-vteam-keeps-its-state), not in the repository — they are local workflow state. The curation agent failure is non-fatal and does not affect the agent run's exit status.
 
 | `memory` field    | Default | Description                                    |
 | ----------------- | ------- | ---------------------------------------------- |
@@ -596,7 +617,7 @@ vteam uses advisory file locking via atomic `mkdir` (POSIX guarantees this is at
 - **Not distributed**: Locks are local to the filesystem. If you run vteam from multiple machines against the same repo (e.g., via NFS), locks won't protect against concurrent runs.
 - **Crash recovery**: If vteam crashes while holding a lock, the lock may persist. The next run or `vteam clean` breaks it once the holding process is dead.
 - **Same agent concurrency**: Two runs of the same agent are serialized by the lock. Different agents (improver + coder) can run concurrently.
-- **Task claiming**: Picking a task (list → select → set `active`) runs under `vteam/.locks/task-claim.lock`, shared by all agents, so two agents with overlapping `taskFilter`s never get the same task. The lock is held only while picking, not for the whole run. Like every lock it is local: agents on different machines syncing one aven database can still race.
+- **Task claiming**: Picking a task (list → select → set `active`) runs under `locks/task-claim.lock` in the project's state directory, shared by all agents, so two agents with overlapping `taskFilter`s never get the same task. The lock is held only while picking, not for the whole run. Like every lock it is local: agents on different machines syncing one aven database can still race.
 
 ### Worktrees
 

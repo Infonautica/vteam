@@ -27,7 +27,7 @@ func infoText(m Model) string {
 }
 
 var testConfig = &config.Config{
-	BaseBranch: "main", Platform: "github", WorktreeDir: ".vteam-worktrees",
+	BaseBranch: "main", Platform: "github",
 	Tasks:        config.Tasks{Project: "my-app", Label: "vteam", MaxRetries: 3},
 	MergeEnsurer: config.MergeEnsurer{Cron: "*/15 * * * *", Label: "vteam:changes-requested"},
 }
@@ -36,7 +36,7 @@ func TestInfoShowsProjectConfigAndScheduler(t *testing.T) {
 	out := infoText(infoModel(t, nil, testConfig, 4242))
 	for _, want := range []string{
 		"▍ Project", "my-app (from aven tasks.project)", "/home/me/my-app", "branch        main",
-		"▍ vteam.config.json", "platform      github", "worktreeDir   .vteam-worktrees", "maxRetries    3",
+		"▍ vteam.config.json", "platform      github", "maxRetries    3",
 		"merge cron    */15 * * * *", "merge label   vteam:changes-requested",
 		"▍ Scheduler", "running (pid 4242)",
 	} {

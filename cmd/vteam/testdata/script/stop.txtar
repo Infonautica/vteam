@@ -31,13 +31,13 @@ stdout 'worktree kept, `vteam clean` removes it'
 stderr '! coder stopped after'
 ! stderr 'failed'
 exec git worktree list
-stdout '\.vteam-worktrees'
+stdout 'projects/e2e/worktrees/vteam/'
 exec vteam status
 stdout 'coder  \S+ \[high\] Missing null check'
 
 exec vteam clean
 exec git worktree list
-! stdout '\.vteam-worktrees'
+! stdout 'projects/e2e/worktrees'
 
 # Stopped with SIGTERM: the worktree is removed.
 cp ../files/stop.sh $FAKE_DIR/claude/3.sh
@@ -46,7 +46,7 @@ cp ../files/fix.json $FAKE_DIR/claude/3.json
 stdout 'worktree removed'
 stderr '! coder stopped after'
 exec git worktree list
-! stdout '\.vteam-worktrees'
+! stdout 'projects/e2e/worktrees'
 exec vteam status
 stdout 'coder  \S+ \[high\] Missing null check'
 
@@ -58,7 +58,6 @@ You are an agent.
 {
   "baseBranch": "main",
   "platform": "github",
-  "worktreeDir": ".vteam-worktrees",
   "tasks": { "maxRetries": 3, "project": "e2e" }
 }
 -- files/improver.json --
@@ -69,10 +68,10 @@ You are an agent.
 {"status":"completed","summary":"Found one.","content":{"type":"task","body":{"title":"Missing null check","severity":"high","description":"Crashes on null.","files":["README.md:1"]}}}
 -- files/stop-keep.sh --
 echo "half done" >> README.md
-kill -USR1 $(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' $WORK/app/vteam/.locks/coder.lock/info.json)
+kill -USR1 $(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' $STATE/projects/e2e/locks/coder.lock/info.json)
 exec sleep 10 >/dev/null 2>&1
 -- files/stop.sh --
-kill -TERM $(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' $WORK/app/vteam/.locks/coder.lock/info.json)
+kill -TERM $(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' $STATE/projects/e2e/locks/coder.lock/info.json)
 exec sleep 10 >/dev/null 2>&1
 -- files/fix.json --
 {"status":"completed","summary":"Added the check.","filesChanged":["README.md"],"commitMessage":{"subject":"vteam: add null check","body":"Guards the null case."}}

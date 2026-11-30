@@ -21,6 +21,7 @@ import (
 	"github.com/leodnlv/vteam/internal/model"
 	"github.com/leodnlv/vteam/internal/runstate"
 	"github.com/leodnlv/vteam/internal/session"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/tasks/taskstest"
 )
 
@@ -42,11 +43,18 @@ func agent(t *testing.T, cwd, name, agentJSON string) {
 	write(t, filepath.Join(cwd, "vteam", "agents", name, "agent.json"), agentJSON)
 }
 
-var cfg = &config.Config{WorktreeDir: ".wt", Tasks: config.Tasks{MaxRetries: 3, Project: "app", Label: "vteam"}, MergeEnsurer: config.MergeEnsurer{Label: "x"}}
+var cfg = &config.Config{Tasks: config.Tasks{MaxRetries: 3, Project: "app", Label: "vteam"}, MergeEnsurer: config.MergeEnsurer{Label: "x"}}
+
+func project(cwd string) statedir.Project {
+	return statedir.Project{Name: "app", Key: "app", Repo: cwd, Root: filepath.Join(cwd, "state")}
+}
+
+// stateDir is the project state directory deps gives the project in cwd.
+func stateDir(cwd string) string { return project(cwd).Dir() }
 
 func deps(cwd string, fake *taskstest.Fake, now time.Time, orphans []string) Deps {
 	return Deps{
-		Cwd: cwd, Config: cfg, Tasks: fake, Now: func() time.Time { return now }, Host: "box",
+		Cwd: cwd, Project: project(cwd), Config: cfg, Tasks: fake, Now: func() time.Time { return now }, Host: "box",
 		IsAlive: func(pid int) bool { return pid == os.Getpid() },
 		Orphans: func(context.Context, string, string, []string) ([]string, error) { return orphans, nil },
 	}
@@ -65,10 +73,10 @@ func TestRenderEverything(t *testing.T) {
 	agent(t, cwd, "broken", `{"bogus":true}`)
 
 	pid := strconv.Itoa(os.Getpid())
-	lockDir := filepath.Join(runstate.LocksDir(cwd), "coder.lock")
+	lockDir := filepath.Join(runstate.LocksDir(stateDir(cwd)), "coder.lock")
 	info, _ := json.Marshal(lock.Info{PID: os.Getpid(), Timestamp: now.Add(-5 * time.Minute).UnixMilli(), Agent: "coder"})
 	write(t, filepath.Join(lockDir, "info.json"), string(info))
-	_ = runstate.Write(cwd, model.RunState{RunID: "20260101-000000-coder", Agent: "coder", StartedAt: model.ISOTime(now.Add(-6 * time.Minute)),
+	_ = runstate.Write(stateDir(cwd), model.RunState{RunID: "20260101-000000-coder", Agent: "coder", StartedAt: model.ISOTime(now.Add(-6 * time.Minute)),
 		WorktreePath: filepath.Join(cwd, ".wt", "vteam", "fix")})
 
 	exhausted := task("APP-4", "Tried too often", "todo", "medium", map[string]string{"found-by": "improver"})
@@ -94,7 +102,7 @@ func TestRenderEverything(t *testing.T) {
 		"vteam ▸ status   aven: app · label: vteam",
 		log.FormatSection("Running"),
 		"  ● coder  pid " + pid + " · 5m  APP-1 [high] Fix the thing",
-		"    worktree .wt/vteam/fix",
+		"    worktree " + filepath.Join(cwd, ".wt", "vteam", "fix"),
 		log.FormatSection("Scheduler"),
 		"  · not running",
 		"  · no crons enabled (enable one in the vteam TUI or with 'vteam cron enable <agent>')",
@@ -110,7 +118,7 @@ func TestRenderEverything(t *testing.T) {
 		"  ✗ APP-4 hit max retries (3/3) and will not be picked",
 		"  ! APP-8 is active without a vteam claim (reset it by hand if it is stuck)",
 		"  ✗ APP-9 is active but its process (pid 999999) is dead (run 'vteam clean')",
-		"  ! 1 worktree(s) with no running agent (run 'vteam clean')\n    .wt/vteam/idle",
+		"  ! 1 worktree(s) with no running agent (run 'vteam clean')\n    " + filepath.Join(cwd, ".wt", "vteam", "idle"),
 		"  ! triage  " + log.PadEnd(log.FormatAge(now.Sub(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))), 9) + "APP-7 [low] Inbox one  by hand",
 	}
 	if diff := cmp.Diff(want, lines); diff != "" {
@@ -172,13 +180,14 @@ func TestRenderFailsWhenTasksCannotBeRead(t *testing.T) {
 
 func TestRenderSessions(t *testing.T) {
 	cwd := t.TempDir()
-	if lines := renderSessions(cwd, time.Now()); lines != nil {
+	d := deps(cwd, taskstest.New(), time.Now(), nil)
+	if lines := renderSessions(d, time.Now()); lines != nil {
 		t.Errorf("lines = %v", lines)
 	}
 	kept := t.TempDir()
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	save := func(runID, handle string, status session.Status, path string) {
-		err := session.Save(cwd, session.Session{RunID: runID, Agent: "coder", Status: status, Handle: handle, WorktreePath: path,
+		err := session.Save(stateDir(cwd), session.Session{RunID: runID, Agent: "coder", Status: status, Handle: handle, WorktreePath: path,
 			StartedAt: "2026-11-06T11:00:00.000Z", Task: &model.Task{Ref: "APP-1", Title: "Fix it", Severity: "high"}})
 		if err != nil {
 			t.Fatal(err)
@@ -189,7 +198,7 @@ func TestRenderSessions(t *testing.T) {
 	save("run-3", "cleaned", session.Abandoned, filepath.Join(cwd, "gone"))
 	save("run-4", "done", session.Submitted, "/w/done")
 
-	text := ansi.Strip(strings.Join(renderSessions(cwd, now), "\n"))
+	text := ansi.Strip(strings.Join(renderSessions(d, now), "\n"))
 	for _, want := range []string{"Interactive sessions", "coder  open-one · 1h", "APP-1 [high] Fix it", "left · abandoned", "workmux remove left"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -208,15 +217,34 @@ func TestRenderWarnsAboutLargeMemoryFacts(t *testing.T) {
 		agent(t, cwd, name, `{}`)
 		write(t, filepath.Join(cwd, "vteam", "agents", name, "MEMORY.md"), "curate")
 	}
-	write(t, memory.FactsPath(cwd, "improver"), strings.Repeat("- fact\n\n", memory.FactsWarnLines+1))
-	write(t, memory.FactsPath(cwd, "coder"), strings.Repeat("- fact\n", memory.FactsWarnLines))
+	write(t, memory.FactsPath(stateDir(cwd), "improver"), strings.Repeat("- fact\n\n", memory.FactsWarnLines+1))
+	write(t, memory.FactsPath(stateDir(cwd), "coder"), strings.Repeat("- fact\n", memory.FactsWarnLines))
 	lines, err := Render(context.Background(), deps(cwd, taskstest.New(), time.Now(), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(lines, "\n")
-	want := fmt.Sprintf("  ! improver has %d memory facts (prune vteam/.memory/improver/facts.md)", memory.FactsWarnLines+1)
+	want := fmt.Sprintf("  ! improver has %d memory facts (prune %s)", memory.FactsWarnLines+1, memory.FactsPath(stateDir(cwd), "improver"))
 	if !strings.Contains(joined, want) || strings.Contains(joined, "coder has") {
 		t.Errorf("output:\n%s", joined)
+	}
+}
+
+func TestRenderAllPrefixesSectionsWithTheProject(t *testing.T) {
+	app, blog := t.TempDir(), t.TempDir()
+	agent(t, app, "coder", `{"input":"task"}`)
+	appDeps, blogDeps := deps(app, taskstest.New(), time.Now(), nil), deps(blog, taskstest.New(), time.Now(), nil)
+	blogDeps.Project.Name, blogDeps.Project.Key = "blog", "blog"
+	blogDeps.Project.Root = appDeps.Project.Root
+	projects := []Project{{Name: "app", Deps: appDeps}, {Name: "blog", Deps: blogDeps}, {Name: "broken", Err: errors.New("invalid vteam.config.json")}}
+
+	out := ansi.Strip(strings.Join(RenderAll(context.Background(), appDeps.Project.Root, projects, time.Now()), "\n"))
+	for _, want := range []string{"vteam ▸ status   3 projects", "▍ Scheduler", "▍ app · Running", "▍ app · Up next", "▍ blog · Running", "▍ broken", "✗ invalid vteam.config.json"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "Scheduler") != 1 || strings.Index(out, "Scheduler") > strings.Index(out, "app · Running") {
+		t.Errorf("want one Scheduler section before the projects:\n%s", out)
 	}
 }

@@ -11,16 +11,21 @@ import (
 	"github.com/leodnlv/vteam/internal/config"
 	"github.com/leodnlv/vteam/internal/cron"
 	"github.com/leodnlv/vteam/internal/ensuremerge"
+	"github.com/leodnlv/vteam/internal/statedir"
 )
 
-// The enabled crons are local state in vteam/.cron/schedules.json. The cron in agent.json and
-// mergeEnsurer.cron in vteam.config.json are only the default patterns offered when enabling.
+// The enabled crons of a project are local state in <project state>/schedules.json; one scheduler per user runs
+// the enabled crons of every registered project. The cron in agent.json and mergeEnsurer.cron in
+// vteam.config.json are only the default patterns offered when enabling.
 
-func StateDir(cwd string) string  { return filepath.Join(cwd, "vteam", ".cron") }
-func StatePath(cwd string) string { return filepath.Join(StateDir(cwd), "schedules.json") }
+// Dir holds the scheduler's own files under the state root: its pid file and the log of a detached scheduler.
+func Dir(root string) string { return filepath.Join(root, "scheduler") }
+
+// StatePath takes the project state directory (statedir.Project.Dir).
+func StatePath(state string) string { return filepath.Join(state, "schedules.json") }
 
 // LogPath is where a scheduler started in the background (StartDetached) writes its output.
-func LogPath(cwd string) string { return filepath.Join(StateDir(cwd), "scheduler.log") }
+func LogPath(root string) string { return filepath.Join(Dir(root), "scheduler.log") }
 
 type stateFile struct {
 	Jobs map[string]stateJob `json:"jobs"`
@@ -30,9 +35,9 @@ type stateJob struct {
 	Cron string `json:"cron"`
 }
 
-// Enabled returns the cron pattern of every enabled job by name. A missing state file means none.
-func Enabled(cwd string) (map[string]string, error) {
-	data, err := os.ReadFile(StatePath(cwd))
+// Enabled returns the cron pattern of every enabled job of the project by name. A missing state file means none.
+func Enabled(state string) (map[string]string, error) {
+	data, err := os.ReadFile(StatePath(state))
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]string{}, nil
 	}
@@ -41,7 +46,7 @@ func Enabled(cwd string) (map[string]string, error) {
 	}
 	var s stateFile
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("invalid %s: %w", StatePath(cwd), err)
+		return nil, fmt.Errorf("invalid %s: %w", StatePath(state), err)
 	}
 	out := make(map[string]string, len(s.Jobs))
 	for name, j := range s.Jobs {
@@ -50,8 +55,8 @@ func Enabled(cwd string) (map[string]string, error) {
 	return out, nil
 }
 
-// Enable turns on the cron of an agent or the merge ensurer, replacing its pattern if already on.
-func Enable(cwd, name, expr string) error {
+// Enable turns on the cron of an agent or the merge ensurer of p, replacing its pattern if already on.
+func Enable(p statedir.Project, name, expr string) error {
 	schedule, err := cron.Parse(expr)
 	if err != nil {
 		return fmt.Errorf("invalid cron expression: %w", err)
@@ -59,19 +64,19 @@ func Enable(cwd, name, expr string) error {
 	if schedule.Next(time.Now()).IsZero() {
 		return fmt.Errorf("invalid cron expression: %q never fires", expr)
 	}
-	if err := checkJobName(cwd, name); err != nil {
+	if err := checkJobName(p.Repo, name); err != nil {
 		return err
 	}
-	jobs, err := Enabled(cwd)
+	jobs, err := Enabled(p.Dir())
 	if err != nil {
 		return err
 	}
 	jobs[name] = expr
-	return writeState(cwd, jobs)
+	return writeState(p.Dir(), jobs)
 }
 
-func Disable(cwd, name string) error {
-	jobs, err := Enabled(cwd)
+func Disable(p statedir.Project, name string) error {
+	jobs, err := Enabled(p.Dir())
 	if err != nil {
 		return err
 	}
@@ -79,7 +84,27 @@ func Disable(cwd, name string) error {
 		return fmt.Errorf("%s has no cron enabled", name)
 	}
 	delete(jobs, name)
-	return writeState(cwd, jobs)
+	return writeState(p.Dir(), jobs)
+}
+
+// Merge enables the jobs in jobs that are not enabled in the project with state directory state yet, and
+// returns how many it added.
+func Merge(state string, jobs map[string]string) (int, error) {
+	enabled, err := Enabled(state)
+	if err != nil {
+		return 0, err
+	}
+	added := 0
+	for name, expr := range jobs {
+		if _, ok := enabled[name]; !ok {
+			enabled[name] = expr
+			added++
+		}
+	}
+	if added == 0 {
+		return 0, nil
+	}
+	return added, writeState(state, enabled)
 }
 
 func checkJobName(cwd, name string) error {
@@ -92,8 +117,8 @@ func checkJobName(cwd, name string) error {
 	return nil
 }
 
-func writeState(cwd string, jobs map[string]string) error {
-	if err := ensureStateDir(cwd); err != nil {
+func writeState(state string, jobs map[string]string) error {
+	if err := os.MkdirAll(state, 0o755); err != nil {
 		return err
 	}
 	s := stateFile{Jobs: make(map[string]stateJob, len(jobs))}
@@ -104,23 +129,11 @@ func writeState(cwd string, jobs map[string]string) error {
 	if err != nil {
 		return err
 	}
-	tmp := StatePath(cwd) + ".tmp"
+	tmp := StatePath(state) + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, StatePath(cwd))
-}
-
-// ensureStateDir creates vteam/.cron with a .gitignore of its own, so projects set up before it existed don't commit it.
-func ensureStateDir(cwd string) error {
-	if err := os.MkdirAll(StateDir(cwd), 0o755); err != nil {
-		return err
-	}
-	ignore := filepath.Join(StateDir(cwd), ".gitignore")
-	if _, err := os.Stat(ignore); err == nil {
-		return nil
-	}
-	return os.WriteFile(ignore, []byte("*\n"), 0o644)
+	return os.Rename(tmp, StatePath(state))
 }
 
 // DefaultCron is the pattern from agent.json, or mergeEnsurer.cron for the merge ensurer; "" when there is none.

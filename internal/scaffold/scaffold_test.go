@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/leodnlv/vteam/internal/config"
 )
 
@@ -85,37 +84,13 @@ func TestInitScaffoldsTheSecurityAnalystAndRoutesItToTheCoder(t *testing.T) {
 	}
 }
 
-func TestInitCreatesGitignore(t *testing.T) {
+func TestInitLeavesGitignoreAlone(t *testing.T) {
 	cwd, out := initProject(t)
-	if diff := cmp.Diff(strings.Join(gitignoreEntries, "\n")+"\n", read(t, filepath.Join(cwd, ".gitignore"))); diff != "" {
-		t.Error(diff)
+	if _, err := os.Stat(filepath.Join(cwd, ".gitignore")); !os.IsNotExist(err) {
+		t.Errorf(".gitignore created: %v", err)
 	}
-	if !strings.Contains(out, "Created .gitignore") {
+	if strings.Contains(out, ".gitignore") {
 		t.Errorf("output:\n%s", out)
-	}
-}
-
-func TestInitAppendsToAnExistingGitignoreWithoutDuplicates(t *testing.T) {
-	cwd := filepath.Join(t.TempDir(), "app")
-	_ = os.Mkdir(cwd, 0o755)
-	_ = os.WriteFile(filepath.Join(cwd, ".gitignore"), []byte("node_modules/\nvteam/.logs/\n"), 0o644)
-	var out bytes.Buffer
-	if err := Init(cwd, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := read(t, filepath.Join(cwd, ".gitignore"))
-	if strings.Count(got, "vteam/.logs/") != 1 || !strings.HasPrefix(got, "node_modules/\n") || !strings.Contains(got, "vteam/.memory/") {
-		t.Errorf(".gitignore = %q", got)
-	}
-	if !strings.Contains(out.String(), "Updated .gitignore with .vteam-worktrees/, vteam/.locks/, vteam/.runs/, vteam/.memory/") {
-		t.Errorf("output:\n%s", out.String())
-	}
-
-	_ = os.RemoveAll(filepath.Join(cwd, "vteam"))
-	out.Reset()
-	_ = Init(cwd, &out)
-	if strings.Contains(out.String(), ".gitignore") {
-		t.Error("complete .gitignore was touched")
 	}
 }
 
@@ -128,12 +103,6 @@ func TestInitRefusesAnExistingVteamDirectory(t *testing.T) {
 }
 
 func TestInitReportsWriteFailures(t *testing.T) {
-	cwd := t.TempDir()
-	_ = os.Mkdir(filepath.Join(cwd, ".gitignore"), 0o755)
-	if err := Init(cwd, &bytes.Buffer{}); err == nil {
-		t.Error("unreadable .gitignore accepted")
-	}
-
 	readOnly := t.TempDir()
 	_ = os.Chmod(readOnly, 0o555)
 	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o755) })

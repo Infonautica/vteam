@@ -22,6 +22,7 @@ import (
 	"github.com/leodnlv/vteam/internal/git"
 	"github.com/leodnlv/vteam/internal/lock"
 	"github.com/leodnlv/vteam/internal/log"
+	"github.com/leodnlv/vteam/internal/migrate"
 	"github.com/leodnlv/vteam/internal/platform"
 	"github.com/leodnlv/vteam/internal/run"
 	"github.com/leodnlv/vteam/internal/runlog"
@@ -30,6 +31,7 @@ import (
 	"github.com/leodnlv/vteam/internal/schedule"
 	"github.com/leodnlv/vteam/internal/session"
 	"github.com/leodnlv/vteam/internal/skill"
+	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/status"
 	"github.com/leodnlv/vteam/internal/tasks"
 	"github.com/leodnlv/vteam/internal/tui"
@@ -74,7 +76,7 @@ func NewRoot() *cobra.Command {
 		Args:          cobra.NoArgs,
 		RunE:          runTUI,
 	}
-	root.AddCommand(initCmd(), runCmd(), submitCmd(), sessionCmd(), statusCmd(), cleanCmd(), ensureMergeCmd(), cronCmd(), skillCmd())
+	root.AddCommand(initCmd(), runCmd(), submitCmd(), sessionCmd(), statusCmd(), cleanCmd(), ensureMergeCmd(), cronCmd(), projectsCmd(), skillCmd())
 	return root
 }
 
@@ -90,11 +92,21 @@ func requireVteamDir(dir string, errOut io.Writer) error {
 	return nil
 }
 
-func relative(base, path string) string {
-	if rel, err := filepath.Rel(base, path); err == nil {
-		return rel
+// openProject resolves the project in dir under the state root, registers it, moves state that older vteam
+// versions left in vteam/, and prints what changed to errOut.
+func openProject(dir string, errOut io.Writer) (statedir.Project, error) {
+	p, notices, err := statedir.Open(dir)
+	if err != nil {
+		return p, err
 	}
-	return path
+	moved, err := migrate.Legacy(p, dir)
+	if err != nil {
+		return p, fmt.Errorf("moving vteam's state out of vteam/: %w", err)
+	}
+	for _, n := range append(notices, moved...) {
+		fmt.Fprintln(errOut, log.FormatListItem(ansi.Warn("!"), ansi.Warn(n)))
+	}
+	return p, nil
 }
 
 func initCmd() *cobra.Command {
@@ -107,7 +119,15 @@ func initCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return scaffold.Init(dir, cmd.OutOrStdout())
+			if err := scaffold.Init(dir, cmd.OutOrStdout()); err != nil {
+				return err
+			}
+			p, err := openProject(dir, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Logs, memory, run state, and worktrees go to %s ('vteam projects' lists every project).\n", statedir.Short(p.Dir()))
+			return nil
 		},
 	}
 }
@@ -189,16 +209,20 @@ func runAgent(ctx context.Context, dir, name string, opts run.Options) error {
 			return errors.New("interactive runs need workmux on PATH (https://github.com/raine/workmux)")
 		}
 	}
+	p, err := openProject(dir, os.Stderr)
+	if err != nil {
+		return err
+	}
 	ctx, stop := stopKeepingWorktreeOnSignal(ctx)
 	defer stop()
 	logger := log.Std()
-	runLog, err := runlog.Start(dir, agent.Name, time.Now(), logger)
+	runLog, err := runlog.Start(p.Dir(), agent.Name, time.Now(), logger)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = runLog.Close() }()
 	logger.StartClock()
-	logger.Banner(agent.Name, "log: "+relative(dir, runLog.Path))
+	logger.Banner(agent.Name, "log: "+statedir.Short(runLog.Path))
 
 	cfg, err := config.Load(dir)
 	if err != nil {
@@ -206,7 +230,7 @@ func runAgent(ctx context.Context, dir, name string, opts run.Options) error {
 		return err
 	}
 	opts.LogPath = runLog.Path
-	return run.Run(ctx, run.NewDeps(dir, cfg, logger), agent, opts)
+	return run.Run(ctx, run.NewDeps(dir, p.Dir(), cfg, logger), agent, opts)
 }
 
 // stopKeepingWorktreeOnSignal cancels ctx with run.ErrStopKeepWorktree on runstate.StopKeepWorktreeSignal.
@@ -227,21 +251,47 @@ func stopKeepingWorktreeOnSignal(ctx context.Context) (context.Context, func()) 
 	}
 }
 
-func statusDeps(dir string, cfg *config.Config) status.Deps {
+func statusDeps(dir string, p statedir.Project, cfg *config.Config) status.Deps {
 	return status.Deps{
-		Cwd: dir, Config: cfg, Tasks: tasks.NewAven(cfg.Tasks), Now: time.Now, Host: tasks.Hostname(),
+		Cwd: dir, Project: p, Config: cfg, Tasks: tasks.NewAven(cfg.Tasks), Now: time.Now, Host: tasks.Hostname(),
 		IsAlive: lock.IsProcessAlive, Orphans: git.New(log.Discard()).FindOrphaned,
 	}
 }
 
-func renderStatus(ctx context.Context, dir string, pipeline time.Duration) ([]string, error) {
+func renderStatus(ctx context.Context, dir string, p statedir.Project, pipeline time.Duration) ([]string, error) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return nil, err
 	}
-	deps := statusDeps(dir, cfg)
+	deps := statusDeps(dir, p, cfg)
 	deps.Pipeline = pipeline
 	return status.Render(ctx, deps)
+}
+
+// renderAllStatus renders vteam status --all over every registered project whose repository still uses it.
+func renderAllStatus(ctx context.Context) ([]string, error) {
+	root, err := statedir.Root()
+	if err != nil {
+		return nil, err
+	}
+	listed, err := statedir.List(root)
+	if err != nil {
+		return nil, err
+	}
+	var projects []status.Project
+	for _, l := range listed {
+		if l.Missing || l.RenamedTo != "" {
+			continue
+		}
+		sp := status.Project{Name: l.Name}
+		if cfg, err := config.Load(l.Repo); err != nil {
+			sp.Err = err
+		} else {
+			sp.Deps = statusDeps(l.Repo, l.Project, cfg)
+		}
+		projects = append(projects, sp)
+	}
+	return status.RenderAll(ctx, root, projects, time.Now()), nil
 }
 
 // runTUI opens the TUI in a terminal inside a vteam project, and prints help everywhere else.
@@ -260,17 +310,21 @@ func runTUI(cmd *cobra.Command, _ []string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return cmd.Help()
 	}
+	p, err := openProject(dir, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
 	return tui.Run(cmd.Context(), tui.Deps{
-		Project: loadProject(cmd.Context(), dir),
+		Project: loadProject(cmd.Context(), dir, p),
 		RenderStatus: func(ctx context.Context, window time.Duration) ([]string, error) {
-			return renderStatus(ctx, dir, window)
+			return renderStatus(ctx, dir, p, window)
 		},
-		Agents:       func(now time.Time) []tui.Agent { return tui.LoadAgents(dir, now) },
+		Agents:       func(now time.Time) []tui.Agent { return tui.LoadAgents(dir, p.Dir(), now) },
 		LoadConfig:   func() (*config.Config, error) { return config.Load(dir) },
-		SchedulerPID: func() int { return schedule.ReadPID(dir) },
+		SchedulerPID: func() int { return schedule.ReadPID(p.Root) },
 		Now:          time.Now,
 		RunOnce: func(name string, opts schedule.RunOptions) error {
-			_, err := schedule.SpawnRun(dir, name, opts, time.Now())
+			_, err := schedule.SpawnRun(p, name, opts, time.Now())
 			return err
 		},
 		TaskChoices: func(ctx context.Context, name string) ([]tui.TaskChoice, error) {
@@ -285,28 +339,28 @@ func runTUI(cmd *cobra.Command, _ []string) error {
 			return tui.LoadTaskChoices(ctx, tasks.NewAven(cfg.Tasks), agent, cfg.Tasks.MaxRetries)
 		},
 		StopRun: func(name string, keepWorktree bool) error {
-			_, err := runstate.Stop(dir, name, keepWorktree)
+			_, err := runstate.Stop(p.Dir(), name, keepWorktree)
 			return err
 		},
-		EnableCron:     func(name, expr string) error { return schedule.Enable(dir, name, expr) },
-		DisableCron:    func(name string) error { return schedule.Disable(dir, name) },
+		EnableCron:     func(name, expr string) error { return schedule.Enable(p, name, expr) },
+		DisableCron:    func(name string) error { return schedule.Disable(p, name) },
 		SaveCron:       func(name, expr string) error { return schedule.SaveDefaultCron(dir, name, expr) },
-		StartScheduler: func() (int, error) { return schedule.StartDetached(dir) },
+		StartScheduler: func() (int, error) { return schedule.StartDetached(p.Root) },
 		AbandonedSessions: func(ctx context.Context) []session.Leftover {
-			return sessionCleaner(dir).Leftovers(ctx)
+			return sessionCleaner(dir, p).Leftovers(ctx)
 		},
 		CleanSessions: func(ctx context.Context, discardUnsaved bool) session.CleanupResult {
-			return sessionCleaner(dir).Clean(ctx, discardUnsaved)
+			return sessionCleaner(dir, p).Clean(ctx, discardUnsaved)
 		},
 	})
 }
 
-func sessionCleaner(dir string) session.Cleaner {
-	return session.Cleaner{Cwd: dir, Git: git.New(log.Discard()), Workmux: workmux.New()}
+func sessionCleaner(dir string, p statedir.Project) session.Cleaner {
+	return session.Cleaner{Cwd: dir, State: p.Dir(), Git: git.New(log.Discard()), Workmux: workmux.New()}
 }
 
-func loadProject(ctx context.Context, dir string) tui.Project {
-	project := tui.Project{Name: filepath.Base(dir), Dir: dir}
+func loadProject(ctx context.Context, dir string, p statedir.Project) tui.Project {
+	project := tui.Project{Name: filepath.Base(dir), Dir: dir, State: p.Dir()}
 	if cfg, err := config.Load(dir); err == nil {
 		project.Name, project.Label, project.FromAven = cfg.Tasks.Project, cfg.Tasks.Label, true
 	}
@@ -317,26 +371,40 @@ func loadProject(ctx context.Context, dir string) tui.Project {
 }
 
 func statusCmd() *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show running agents, upcoming runs, and tasks that need attention",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir, err := cwd()
-			if err != nil {
-				return err
-			}
-			if err := requireVteamDir(dir, cmd.ErrOrStderr()); err != nil {
-				return err
-			}
-			lines, err := renderStatus(cmd.Context(), dir, 0)
-			if err != nil {
-				return err
+			var lines []string
+			if all {
+				var err error
+				if lines, err = renderAllStatus(cmd.Context()); err != nil {
+					return err
+				}
+			} else {
+				dir, err := cwd()
+				if err != nil {
+					return err
+				}
+				if err := requireVteamDir(dir, cmd.ErrOrStderr()); err != nil {
+					return err
+				}
+				p, err := openProject(dir, cmd.ErrOrStderr())
+				if err != nil {
+					return err
+				}
+				if lines, err = renderStatus(cmd.Context(), dir, p, 0); err != nil {
+					return err
+				}
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), strings.Join(lines, "\n")+"\n")
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "show every registered project")
+	return cmd
 }
 
 func cleanCmd() *cobra.Command {
@@ -349,8 +417,15 @@ func cleanCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := requireVteamDir(dir, cmd.ErrOrStderr()); err != nil {
+				return err
+			}
+			p, err := openProject(dir, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
 			clean.Run(cmd.Context(), clean.Deps{
-				Cwd: dir, Out: cmd.OutOrStdout(), Cleanup: git.New(log.Discard()).CleanupOrphaned,
+				Cwd: dir, State: p.Dir(), Out: cmd.OutOrStdout(), Cleanup: git.New(log.Discard()).CleanupOrphaned,
 				Tasks: func() (tasks.Manager, error) {
 					cfg, err := config.Load(dir)
 					if err != nil {
@@ -382,14 +457,18 @@ func ensureMergeCmd() *cobra.Command {
 }
 
 func ensureMerge(ctx context.Context, dir string) error {
+	p, err := openProject(dir, os.Stderr)
+	if err != nil {
+		return err
+	}
 	logger := log.Std()
-	runLog, err := runlog.Start(dir, ensuremerge.Name, time.Now(), logger)
+	runLog, err := runlog.Start(p.Dir(), ensuremerge.Name, time.Now(), logger)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = runLog.Close() }()
 	logger.StartClock()
-	logger.Banner("ensure-merge", "log: "+relative(dir, runLog.Path))
+	logger.Banner("ensure-merge", "log: "+statedir.Short(runLog.Path))
 
 	err = func() error {
 		cfg, err := config.Load(dir)
@@ -397,16 +476,16 @@ func ensureMerge(ctx context.Context, dir string) error {
 			return err
 		}
 		logger.Section("Setup")
-		if err := os.MkdirAll(runstate.LocksDir(dir), 0o755); err != nil {
+		if err := os.MkdirAll(runstate.LocksDir(p.Dir()), 0o755); err != nil {
 			return err
 		}
-		l, err := lock.Acquire(ctx, filepath.Join(runstate.LocksDir(dir), ensuremerge.Name), ensuremerge.Name, 30*time.Second)
+		l, err := lock.Acquire(ctx, filepath.Join(runstate.LocksDir(p.Dir()), ensuremerge.Name), ensuremerge.Name, 30*time.Second)
 		if err != nil {
 			return err
 		}
 		defer l.Release()
 		logger.Step("lock acquired")
-		res, err := ensuremerge.Sweep(ctx, ensuremerge.Deps{Cwd: dir, Config: cfg, Log: logger, Tasks: tasks.NewAven(cfg.Tasks), Platform: platform.New(cfg.Platform, dir), Workmux: workmux.New()})
+		res, err := ensuremerge.Sweep(ctx, ensuremerge.Deps{Cwd: dir, State: p.Dir(), Config: cfg, Log: logger, Tasks: tasks.NewAven(cfg.Tasks), Platform: platform.New(cfg.Platform, dir), Workmux: workmux.New()})
 		if err != nil {
 			return err
 		}
@@ -428,7 +507,7 @@ func ensureMerge(ctx context.Context, dir string) error {
 
 func cronCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cron", Short: "Enable agent crons and run them in a long-lived scheduler"}
-	inProject := func(fn func(cmd *cobra.Command, dir string, args []string) error) func(*cobra.Command, []string) error {
+	inProject := func(fn func(cmd *cobra.Command, dir string, p statedir.Project, args []string) error) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
 			dir, err := cwd()
 			if err != nil {
@@ -437,29 +516,37 @@ func cronCmd() *cobra.Command {
 			if err := requireVteamDir(dir, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
-			return fn(cmd, dir, args)
+			p, err := openProject(dir, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			return fn(cmd, dir, p, args)
 		}
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "start",
-		Short: "Start the scheduler for the enabled crons (runs in foreground)",
+		Short: "Start the scheduler for the enabled crons of every project (runs in foreground)",
 		Args:  cobra.NoArgs,
-		RunE: inProject(func(cmd *cobra.Command, dir string, _ []string) error {
-			return schedule.New(dir, log.Std()).Run(cmd.Context())
-		}),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := statedir.Root()
+			if err != nil {
+				return err
+			}
+			return schedule.New(root, log.Std()).Run(cmd.Context())
+		},
 	}, &cobra.Command{
 		Use:   "enable <agent> [cron expression]",
 		Short: "Enable an agent's cron (default: the cron in its agent.json)",
 		Args:  cobra.RangeArgs(1, 2),
-		RunE: inProject(func(cmd *cobra.Command, dir string, args []string) error {
-			return cronEnable(cmd.OutOrStdout(), dir, args)
+		RunE: inProject(func(cmd *cobra.Command, dir string, p statedir.Project, args []string) error {
+			return cronEnable(cmd.OutOrStdout(), dir, p, args)
 		}),
 	}, &cobra.Command{
 		Use:   "disable <agent>",
 		Short: "Disable an agent's cron",
 		Args:  cobra.ExactArgs(1),
-		RunE: inProject(func(cmd *cobra.Command, dir string, args []string) error {
-			if err := schedule.Disable(dir, args[0]); err != nil {
+		RunE: inProject(func(cmd *cobra.Command, _ string, p statedir.Project, args []string) error {
+			if err := schedule.Disable(p, args[0]); err != nil {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), log.FormatListItem(ansi.OK("✓"), ansi.Bold(args[0])+" cron disabled"))
@@ -469,7 +556,7 @@ func cronCmd() *cobra.Command {
 	return cmd
 }
 
-func cronEnable(out io.Writer, dir string, args []string) error {
+func cronEnable(out io.Writer, dir string, p statedir.Project, args []string) error {
 	name, expr := args[0], schedule.DefaultCron(dir, args[0])
 	if len(args) == 2 {
 		expr = args[1]
@@ -477,7 +564,7 @@ func cronEnable(out io.Writer, dir string, args []string) error {
 	if expr == "" {
 		return fmt.Errorf("%s has no default cron in %s; pass a cron expression", name, schedule.DefaultCronFile(name))
 	}
-	if err := schedule.Enable(dir, name, expr); err != nil {
+	if err := schedule.Enable(p, name, expr); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -485,7 +572,7 @@ func cronEnable(out io.Writer, dir string, args []string) error {
 	if next := schedule.NextRun(expr, now); !next.IsZero() {
 		lines = append(lines, log.FormatListDetail("next", log.FormatTimeOfDay(next, now)+" "+ansi.Muted("(in "+log.FormatAge(next.Sub(now))+")")))
 	}
-	if pid := schedule.ReadPID(dir); pid != 0 {
+	if pid := schedule.ReadPID(p.Root); pid != 0 {
 		lines = append(lines, log.FormatListDetail("scheduler", fmt.Sprintf("running (pid %d), picks it up within %s", pid, schedule.PollInterval)))
 	} else {
 		lines = append(lines, log.FormatListDetail("scheduler", ansi.Warn("not running")+" "+ansi.Muted("(start it with 'vteam cron start')")))

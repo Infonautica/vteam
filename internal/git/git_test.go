@@ -48,7 +48,7 @@ func TestCreateWorktree(t *testing.T) {
 	t.Run("creates a worktree from scratch", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if wt.Branch != "vteam/my-task" || wt.RemoteSHA != "" || !gittest.Exists(filepath.Join(wt.Path, "file.txt")) {
 			t.Errorf("session = %+v", wt)
 		}
@@ -57,7 +57,7 @@ func TestCreateWorktree(t *testing.T) {
 	t.Run("slugifies the branch name", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "Fix SQL Injection!-20260101-coder", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "Fix SQL Injection!-20260101-coder", "main", filepath.Join(local, wtDir)))(t)
 		if wt.Branch != "vteam/fix-sql-injection-20260101-coder" {
 			t.Errorf("branch = %q", wt.Branch)
 		}
@@ -66,8 +66,8 @@ func TestCreateWorktree(t *testing.T) {
 	t.Run("succeeds when worktree already exists at the same path", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(wt.Path) || wt.Branch != "vteam/my-task" {
 			t.Errorf("session = %+v", wt)
 		}
@@ -77,7 +77,7 @@ func TestCreateWorktree(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
 		gittest.WriteFile(t, filepath.Join(local, wtDir, "vteam/my-task"), "stale.txt", "leftover")
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(filepath.Join(wt.Path, "file.txt")) || gittest.Exists(filepath.Join(wt.Path, "stale.txt")) {
 			t.Error("stale directory was not replaced")
 		}
@@ -86,9 +86,9 @@ func TestCreateWorktree(t *testing.T) {
 	t.Run("succeeds when git metadata is stale (directory manually deleted)", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		first := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		first := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		_ = os.RemoveAll(first.Path)
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(wt.Path) || wt.Branch != "vteam/my-task" {
 			t.Errorf("session = %+v", wt)
 		}
@@ -98,7 +98,7 @@ func TestCreateWorktree(t *testing.T) {
 		g := newParallelGit(t)
 		local, origin := gittest.InitWithOrigin(t)
 		gittest.Commit(t, origin, "upstream.txt", "x\n")
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(filepath.Join(wt.Path, "upstream.txt")) {
 			t.Error("upstream commit missing")
 		}
@@ -108,7 +108,7 @@ func TestCreateWorktree(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
 		gittest.Commit(t, local, "local-only.txt", "x\n")
-		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "my-task", "main", filepath.Join(local, wtDir)))(t)
 		if gittest.Exists(filepath.Join(wt.Path, "local-only.txt")) {
 			t.Error("unpushed local commit included")
 		}
@@ -119,7 +119,7 @@ func TestCheckoutWorktree(t *testing.T) {
 	t.Run("checks out a remote branch into a worktree", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		if wt.Branch != "feature-branch" || !gittest.Exists(filepath.Join(wt.Path, "feature.txt")) {
 			t.Errorf("session = %+v", wt)
 		}
@@ -131,8 +131,8 @@ func TestCheckoutWorktree(t *testing.T) {
 	t.Run("succeeds when worktree already exists at the same path", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
-		if wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t); !gittest.Exists(wt.Path) {
+		must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
+		if wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t); !gittest.Exists(wt.Path) {
 			t.Error("worktree missing")
 		}
 	})
@@ -141,7 +141,7 @@ func TestCheckoutWorktree(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
 		gittest.WriteFile(t, filepath.Join(local, wtDir, "feature-branch"), "stale.txt", "leftover")
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(filepath.Join(wt.Path, "feature.txt")) || gittest.Exists(filepath.Join(wt.Path, "stale.txt")) {
 			t.Error("stale directory was not replaced")
 		}
@@ -150,9 +150,9 @@ func TestCheckoutWorktree(t *testing.T) {
 	t.Run("succeeds when git metadata is stale (directory manually deleted)", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, _ := gittest.InitWithOrigin(t)
-		first := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		first := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		_ = os.RemoveAll(first.Path)
-		if wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t); !gittest.Exists(wt.Path) {
+		if wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t); !gittest.Exists(wt.Path) {
 			t.Error("worktree missing")
 		}
 	})
@@ -162,7 +162,7 @@ func TestCheckoutWorktree(t *testing.T) {
 		local, _ := gittest.InitWithOrigin(t)
 		gittest.Run(t, local, "fetch", "-q", "origin", "feature-branch")
 		gittest.Run(t, local, "worktree", "add", "-q", filepath.Join(local, "dev-worktree"), "origin/feature-branch", "-b", "feature-branch")
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		if !gittest.Exists(filepath.Join(wt.Path, "feature.txt")) {
 			t.Error("feature.txt missing")
 		}
@@ -173,7 +173,7 @@ func TestCheckoutWorktree(t *testing.T) {
 		local, _ := gittest.InitWithOrigin(t)
 		gittest.Run(t, local, "fetch", "-q", "origin", "feature-branch")
 		gittest.Run(t, local, "branch", "feature-branch", "origin/feature-branch")
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		if msg := gittest.Run(t, wt.Path, "log", "--format=%s", "-1"); msg != "feature.txt" {
 			t.Errorf("HEAD = %q", msg)
 		}
@@ -282,7 +282,7 @@ func TestPush(t *testing.T) {
 	t.Run("pushes a new branch", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", filepath.Join(local, wtDir)))(t)
 		head := gittest.Commit(t, wt.Path, "change.txt", "x\n")
 		if err := g.Push(ctx, wt.Path, wt.Branch, wt.RemoteSHA); err != nil {
 			t.Fatal(err)
@@ -296,7 +296,7 @@ func TestPush(t *testing.T) {
 		g := newParallelGit(t)
 		g.RetryDelays = nil
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", filepath.Join(local, wtDir)))(t)
 		gittest.Commit(t, wt.Path, "change.txt", "x\n")
 		gittest.Run(t, origin, "branch", wt.Branch, "feature-branch")
 		err := g.Push(ctx, wt.Path, wt.Branch, wt.RemoteSHA)
@@ -311,7 +311,7 @@ func TestPush(t *testing.T) {
 	t.Run("pushes to an existing PR branch", func(t *testing.T) {
 		g := newParallelGit(t)
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		head := gittest.Commit(t, wt.Path, "fix.txt", "x\n")
 		if err := g.Push(ctx, wt.Path, wt.Branch, wt.RemoteSHA); err != nil {
 			t.Fatal(err)
@@ -325,7 +325,7 @@ func TestPush(t *testing.T) {
 		g := newParallelGit(t)
 		g.RetryDelays = nil
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", wtDir))(t)
+		wt := must(g.CheckoutWorktree(ctx, local, "feature-branch", filepath.Join(local, wtDir)))(t)
 		gittest.Commit(t, wt.Path, "fix.txt", "x\n")
 		gittest.Run(t, origin, "checkout", "-q", "feature-branch")
 		human := gittest.Commit(t, origin, "human.txt", "x\n")
@@ -343,7 +343,7 @@ func TestPush(t *testing.T) {
 		g := newParallelGit(t)
 		g.RetryDelays = []time.Duration{0}
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", filepath.Join(local, wtDir)))(t)
 		head := gittest.Commit(t, wt.Path, "change.txt", "x\n")
 		marker := filepath.Join(local, "push-failed-once")
 		installPrePushHook(t, local, `[ -f "`+marker+`" ] && exit 0
@@ -362,7 +362,7 @@ exit 1`)
 		g := newParallelGit(t)
 		g.RetryDelays = []time.Duration{0}
 		local, origin := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", filepath.Join(local, wtDir)))(t)
 		head := gittest.Commit(t, wt.Path, "change.txt", "x\n")
 		installPrePushHook(t, local, `git push --no-verify origin "HEAD:refs/heads/`+wt.Branch+`" 2>/dev/null
 echo "fatal: the remote end hung up unexpectedly" >&2
@@ -379,7 +379,7 @@ exit 1`)
 		g := newParallelGit(t)
 		g.RetryDelays = []time.Duration{0, 0}
 		local, _ := gittest.InitWithOrigin(t)
-		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", wtDir))(t)
+		wt := must(g.CreateWorktree(ctx, local, "new-task", "main", filepath.Join(local, wtDir)))(t)
 		gittest.Commit(t, wt.Path, "change.txt", "x\n")
 		installPrePushHook(t, local, `echo "client_loop: send disconnect: Broken pipe" >&2
 exit 1`)
@@ -442,11 +442,11 @@ func TestCleanupOrphaned(t *testing.T) {
 	gittest.Run(t, repo, "worktree", "add", "-q", "-b", "vteam/idle", idle)
 	gittest.Run(t, repo, "worktree", "add", "-q", "-b", "outside", outside)
 
-	orphaned := must(g.FindOrphaned(ctx, repo, wtDir, []string{busy}))(t)
+	orphaned := must(g.FindOrphaned(ctx, repo, filepath.Join(repo, wtDir), []string{busy}))(t)
 	if len(orphaned) != 1 || !strings.HasSuffix(orphaned[0], "vteam/idle") {
 		t.Fatalf("orphaned = %v", orphaned)
 	}
-	cleaned := must(g.CleanupOrphaned(ctx, repo, wtDir, []string{busy}))(t)
+	cleaned := must(g.CleanupOrphaned(ctx, repo, filepath.Join(repo, wtDir), []string{busy}))(t)
 	if len(cleaned) != 1 || gittest.Exists(idle) || !gittest.Exists(busy) || !gittest.Exists(outside) {
 		t.Errorf("cleaned = %v", cleaned)
 	}

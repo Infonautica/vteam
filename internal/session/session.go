@@ -1,4 +1,4 @@
-// Package session persists interactive runs under vteam/.sessions: the state a run hands off to the
+// Package session persists interactive runs under <project state>/sessions: the state a run hands off to the
 // interactive Claude session, and what `vteam submit` needs to settle it.
 package session
 
@@ -57,53 +57,46 @@ type Session struct {
 	MemoryFacts  []string          `json:"memoryFacts,omitempty"`
 }
 
-func Root(cwd string) string { return filepath.Join(cwd, "vteam", ".sessions") }
+// Root takes the project state directory (statedir.Project.Dir); so do the other functions here.
+func Root(state string) string { return filepath.Join(state, "sessions") }
 
-func Dir(cwd, runID string) string { return filepath.Join(Root(cwd), runID) }
+func Dir(state, runID string) string { return filepath.Join(Root(state), runID) }
 
-func path(cwd, runID string) string { return filepath.Join(Dir(cwd, runID), "session.json") }
+func path(state, runID string) string { return filepath.Join(Dir(state, runID), "session.json") }
 
-func SystemPromptPath(cwd, runID string) string {
-	return filepath.Join(Dir(cwd, runID), "system-prompt.md")
+func SystemPromptPath(state, runID string) string {
+	return filepath.Join(Dir(state, runID), "system-prompt.md")
 }
 
-func PromptPath(cwd, runID string) string { return filepath.Join(Dir(cwd, runID), "prompt.md") }
+func PromptPath(state, runID string) string { return filepath.Join(Dir(state, runID), "prompt.md") }
 
-func WorkmuxConfigPath(cwd, runID string) string {
-	return filepath.Join(Dir(cwd, runID), "workmux.yaml")
+func WorkmuxConfigPath(state, runID string) string {
+	return filepath.Join(Dir(state, runID), "workmux.yaml")
 }
 
-// EnsureDir creates the session's directory, and vteam/.sessions with a .gitignore of its own.
-func EnsureDir(cwd, runID string) error {
-	if err := os.MkdirAll(Dir(cwd, runID), 0o755); err != nil {
-		return err
-	}
-	ignore := filepath.Join(Root(cwd), ".gitignore")
-	if _, err := os.Stat(ignore); err == nil {
-		return nil
-	}
-	return os.WriteFile(ignore, []byte("*\n"), 0o644)
+func EnsureDir(state, runID string) error {
+	return os.MkdirAll(Dir(state, runID), 0o755)
 }
 
-func Save(cwd string, s Session) error {
-	if err := EnsureDir(cwd, s.RunID); err != nil {
+func Save(state string, s Session) error {
+	if err := EnsureDir(state, s.RunID); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path(cwd, s.RunID) + ".tmp"
+	tmp := path(state, s.RunID) + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path(cwd, s.RunID))
+	return os.Rename(tmp, path(state, s.RunID))
 }
 
 var ErrNotFound = errors.New("no interactive session found")
 
-func Load(cwd, runID string) (Session, error) {
-	data, err := os.ReadFile(path(cwd, runID))
+func Load(state, runID string) (Session, error) {
+	data, err := os.ReadFile(path(state, runID))
 	if errors.Is(err, os.ErrNotExist) {
 		return Session{}, fmt.Errorf("%w with id %s", ErrNotFound, runID)
 	}
@@ -118,8 +111,8 @@ func Load(cwd, runID string) (Session, error) {
 }
 
 // List returns every readable session, oldest first.
-func List(cwd string) []Session {
-	entries, err := os.ReadDir(Root(cwd))
+func List(state string) []Session {
+	entries, err := os.ReadDir(Root(state))
 	if err != nil {
 		return nil
 	}
@@ -128,7 +121,7 @@ func List(cwd string) []Session {
 		if !e.IsDir() {
 			continue
 		}
-		if s, err := Load(cwd, e.Name()); err == nil {
+		if s, err := Load(state, e.Name()); err == nil {
 			sessions = append(sessions, s)
 		}
 	}
@@ -136,9 +129,9 @@ func List(cwd string) []Session {
 	return sessions
 }
 
-func ListOpen(cwd string) []Session {
+func ListOpen(state string) []Session {
 	var open []Session
-	for _, s := range List(cwd) {
+	for _, s := range List(state) {
 		if s.Status == Open || s.Status == Submitting {
 			open = append(open, s)
 		}
@@ -147,9 +140,9 @@ func ListOpen(cwd string) []Session {
 }
 
 // WorktreePaths are the worktrees of sessions not yet submitted or removed, which `vteam clean` must leave alone.
-func WorktreePaths(cwd string) []string {
+func WorktreePaths(state string) []string {
 	var paths []string
-	for _, s := range List(cwd) {
+	for _, s := range List(state) {
 		if s.Status != Submitted && s.Status != Removed {
 			paths = append(paths, s.WorktreePath)
 		}
@@ -165,9 +158,9 @@ func canonical(p string) string {
 }
 
 // FindByDir returns the session whose worktree contains dir.
-func FindByDir(cwd, dir string) (Session, error) {
+func FindByDir(state, dir string) (Session, error) {
 	dir = canonical(dir)
-	for _, s := range List(cwd) {
+	for _, s := range List(state) {
 		root := canonical(s.WorktreePath)
 		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
 			return s, nil
@@ -176,10 +169,10 @@ func FindByDir(cwd, dir string) (Session, error) {
 	return Session{}, fmt.Errorf("%w for %s", ErrNotFound, dir)
 }
 
-// ProjectDir finds the vteam project for dir: dir itself when it holds vteam/.sessions, otherwise the main
-// checkout of the git repository dir is a worktree of.
+// ProjectDir finds the vteam project for dir: dir itself when it holds vteam/, otherwise the main checkout of
+// the git repository dir is a worktree of.
 func ProjectDir(ctx context.Context, dir string) (string, error) {
-	if _, err := os.Stat(Root(dir)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "vteam")); err == nil {
 		return dir, nil
 	}
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()

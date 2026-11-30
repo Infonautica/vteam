@@ -13,8 +13,8 @@ const (
 )
 
 // Stop signals the live run of name to stop and returns its pid. The run stops on its own shortly after.
-func Stop(cwd, name string, keepWorktree bool) (int, error) {
-	for _, run := range FindLive(cwd) {
+func Stop(dir, name string, keepWorktree bool) (int, error) {
+	for _, run := range FindLive(dir) {
 		if run.Name != name {
 			continue
 		}

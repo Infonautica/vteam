@@ -1,4 +1,5 @@
-// Package schedule runs agents and the merge ensurer on their cron schedules (vteam cron start).
+// Package schedule runs the agents and merge ensurers of every registered project on their cron schedules
+// (vteam cron start).
 package schedule
 
 import (
@@ -20,37 +21,58 @@ import (
 	"github.com/leodnlv/vteam/internal/lock"
 	"github.com/leodnlv/vteam/internal/log"
 	"github.com/leodnlv/vteam/internal/runlog"
-	"github.com/leodnlv/vteam/internal/runstate"
+	"github.com/leodnlv/vteam/internal/statedir"
 )
 
 type Job struct {
+	Project statedir.Project
 	Name    string
 	Cron    string
 	Command []string
 }
 
-// FindJobs returns the enabled jobs (see Enabled), sorted by name. Jobs whose agent no longer loads are skipped.
-func FindJobs(cwd string) []Job {
-	enabled, err := Enabled(cwd)
+// ID names the job across projects: <project key>/<name>.
+func (j Job) ID() string { return j.Project.Key + "/" + j.Name }
+
+// FindJobs returns the enabled jobs of every registered project whose repository still uses it, sorted by
+// project and name. Jobs whose agent no longer loads are skipped.
+func FindJobs(root string) []Job {
+	projects, err := statedir.List(root)
+	if err != nil {
+		return nil
+	}
+	var jobs []Job
+	for _, p := range projects {
+		if p.Missing || p.RenamedTo != "" {
+			continue
+		}
+		jobs = append(jobs, ProjectJobs(p.Project)...)
+	}
+	return jobs
+}
+
+// ProjectJobs returns the enabled jobs of p, sorted by name.
+func ProjectJobs(p statedir.Project) []Job {
+	enabled, err := Enabled(p.Dir())
 	if err != nil {
 		return nil
 	}
 	var jobs []Job
 	for _, name := range slices.Sorted(maps.Keys(enabled)) {
-		if checkJobName(cwd, name) == nil {
-			jobs = append(jobs, Job{Name: name, Cron: enabled[name], Command: JobCommand(name)})
+		if checkJobName(p.Repo, name) == nil {
+			jobs = append(jobs, Job{Project: p, Name: name, Cron: enabled[name], Command: JobCommand(name)})
 		}
 	}
 	return jobs
 }
 
-func PIDPath(cwd string) string {
-	return filepath.Join(runstate.LocksDir(cwd), "cron.pid")
+func PIDPath(root string) string {
+	return filepath.Join(Dir(root), "cron.pid")
 }
 
 // ReadPID returns the pid of the running scheduler, or 0 when none is running.
-func ReadPID(cwd string) int {
-	data, err := os.ReadFile(PIDPath(cwd))
+func ReadPID(root string) int {
+	data, err := os.ReadFile(PIDPath(root))
 	if err != nil {
 		return 0
 	}
@@ -71,11 +93,15 @@ func NextRun(expr string, now time.Time) time.Time {
 
 func padEnd(s string, n int) string { return log.PadEnd(s, n) }
 
-// RenderScheduler renders the Scheduler section shared by vteam status and vteam cron start.
-func RenderScheduler(cwd string, now time.Time) []string {
+// RenderScheduler renders the Scheduler section shared by vteam status and vteam cron start. With a project, it
+// lists that project's crons by name; without one (nil), the crons of every project by ID.
+func RenderScheduler(root string, project *statedir.Project, now time.Time) []string {
 	lines := []string{log.FormatSection("Scheduler")}
-	jobs := FindJobs(cwd)
-	switch pid := ReadPID(cwd); {
+	jobs, label := FindJobs(root), Job.ID
+	if project != nil {
+		jobs, label = ProjectJobs(*project), func(j Job) string { return j.Name }
+	}
+	switch pid := ReadPID(root); {
 	case pid != 0:
 		lines = append(lines, log.FormatListItem(ansi.OK("✓"), "running "+ansi.Muted(fmt.Sprintf("(pid %d)", pid))))
 	case len(jobs) > 0:
@@ -88,7 +114,7 @@ func RenderScheduler(cwd string, now time.Time) []string {
 	}
 	nameWidth, cronWidth := 0, 0
 	for _, j := range jobs {
-		nameWidth = max(nameWidth, len(j.Name))
+		nameWidth = max(nameWidth, len(label(j)))
 		cronWidth = max(cronWidth, len(j.Cron))
 	}
 	for _, j := range jobs {
@@ -97,7 +123,7 @@ func RenderScheduler(cwd string, now time.Time) []string {
 			when = "next " + log.FormatTimeOfDay(next, now) + " " + ansi.Muted("(in "+log.FormatAge(next.Sub(now))+")")
 		}
 		lines = append(lines, log.FormatListItem(ansi.Info("•"),
-			ansi.Bold(padEnd(j.Name, nameWidth))+"  "+ansi.Muted(padEnd(j.Cron, cronWidth))+"  "+when))
+			ansi.Bold(padEnd(label(j), nameWidth))+"  "+ansi.Muted(padEnd(j.Cron, cronWidth))+"  "+when))
 	}
 	return lines
 }
@@ -106,7 +132,8 @@ func RenderScheduler(cwd string, now time.Time) []string {
 const PollInterval = 2 * time.Second
 
 type Scheduler struct {
-	Cwd  string
+	// Root is the state root (statedir.Root).
+	Root string
 	Log  *log.Logger
 	Now  func() time.Time
 	Poll time.Duration
@@ -116,8 +143,8 @@ type Scheduler struct {
 	Command func(job Job, logPath string) (*exec.Cmd, error)
 }
 
-func New(cwd string, logger *log.Logger) *Scheduler {
-	return &Scheduler{Cwd: cwd, Log: logger, Now: time.Now, Poll: PollInterval, Sleep: sleep, Command: selfCommand}
+func New(root string, logger *log.Logger) *Scheduler {
+	return &Scheduler{Root: root, Log: logger, Now: time.Now, Poll: PollInterval, Sleep: sleep, Command: selfCommand}
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -181,25 +208,25 @@ func (r *runningJobs) snapshot() map[string]*exec.Cmd {
 func (s *Scheduler) Run(ctx context.Context) error {
 	s.Log.UseWallClock()
 	s.Log.Banner("cron start", fmt.Sprintf("pid %d", os.Getpid()))
-	if len(FindJobs(s.Cwd)) == 0 {
+	if len(FindJobs(s.Root)) == 0 {
 		s.Log.Println("")
 		s.Log.Warn("No crons enabled. Enable one in the vteam TUI or with 'vteam cron enable <agent>'.")
 		return nil
 	}
-	if pid := ReadPID(s.Cwd); pid != 0 {
+	if pid := ReadPID(s.Root); pid != 0 {
 		s.Log.Println("")
 		s.Log.Fail(fmt.Sprintf("vteam cron is already running (pid %d).", pid))
 		return log.ErrReported
 	}
-	if err := os.MkdirAll(filepath.Dir(PIDPath(s.Cwd)), 0o755); err != nil {
+	if err := os.MkdirAll(Dir(s.Root), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(PIDPath(s.Cwd), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+	if err := os.WriteFile(PIDPath(s.Root), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(PIDPath(s.Cwd)) }()
+	defer func() { _ = os.Remove(PIDPath(s.Root)) }()
 
-	s.Log.Println(strings.Join(RenderScheduler(s.Cwd, s.Now()), "\n"))
+	s.Log.Println(strings.Join(RenderScheduler(s.Root, nil, s.Now()), "\n"))
 	s.Log.Section("Activity")
 	s.Log.Step("waiting for jobs " + ansi.Muted("(Ctrl+C to stop)"))
 
@@ -209,7 +236,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	first := true
 	for {
 		now := s.Now()
-		jobs := FindJobs(s.Cwd)
+		jobs := FindJobs(s.Root)
 		s.syncTimers(timers, jobs, now, first)
 		first = false
 		if len(jobs) == 0 && running.empty() {
@@ -237,9 +264,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		s.Log.Println("")
 		s.Log.Step("stopping scheduler")
-		for name, cmd := range running.snapshot() {
+		for id, cmd := range running.snapshot() {
 			_ = cmd.Process.Signal(syscall.SIGTERM)
-			s.Log.Warn("killed " + name)
+			s.Log.Warn("killed " + id)
 		}
 	}
 	children.Wait()
@@ -257,19 +284,19 @@ type jobTimer struct {
 func (s *Scheduler) syncTimers(timers map[string]*jobTimer, jobs []Job, now time.Time, quiet bool) {
 	seen := map[string]bool{}
 	for _, job := range jobs {
-		seen[job.Name] = true
-		if t, ok := timers[job.Name]; ok && t.job.Cron == job.Cron {
+		seen[job.ID()] = true
+		if t, ok := timers[job.ID()]; ok && t.job.Cron == job.Cron {
 			continue
 		}
 		schedule, err := cron.Parse(job.Cron)
 		if err != nil {
 			continue
 		}
-		_, changed := timers[job.Name]
+		_, changed := timers[job.ID()]
 		t := &jobTimer{job: job, schedule: schedule, next: schedule.Next(now)}
-		timers[job.Name] = t
+		timers[job.ID()] = t
 		if t.next.IsZero() {
-			s.Log.Warn(ansi.Bold(job.Name) + " cron " + job.Cron + " never fires, skipping")
+			s.Log.Warn(ansi.Bold(job.ID()) + " cron " + job.Cron + " never fires, skipping")
 			continue
 		}
 		if quiet {
@@ -279,55 +306,56 @@ func (s *Scheduler) syncTimers(timers map[string]*jobTimer, jobs []Job, now time
 		if changed {
 			verb = "cron changed"
 		}
-		s.Log.Step(ansi.Bold(job.Name) + " " + verb + " " + ansi.Muted(job.Cron+" · next "+log.FormatTimeOfDay(t.next, now)))
+		s.Log.Step(ansi.Bold(job.ID()) + " " + verb + " " + ansi.Muted(job.Cron+" · next "+log.FormatTimeOfDay(t.next, now)))
 	}
-	for name := range timers {
-		if !seen[name] {
-			delete(timers, name)
-			s.Log.Step(ansi.Bold(name) + " cron disabled")
+	for id := range timers {
+		if !seen[id] {
+			delete(timers, id)
+			s.Log.Step(ansi.Bold(id) + " cron disabled")
 		}
 	}
 }
 
 func (s *Scheduler) tick(job Job, running *runningJobs, children *sync.WaitGroup) {
-	logPath := runlog.Path(s.Cwd, job.Name, s.Now())
+	id := job.ID()
+	logPath := runlog.Path(job.Project.Dir(), job.Name, s.Now())
 	cmd, err := s.Command(job, logPath)
 	if err != nil {
-		s.Log.Fail(fmt.Sprintf("%s could not start: %s", job.Name, err))
+		s.Log.Fail(fmt.Sprintf("%s could not start: %s", id, err))
 		return
 	}
-	if !running.start(job.Name, cmd) {
-		s.Log.Warn(job.Name + " skipped (still running)")
+	if !running.start(id, cmd) {
+		s.Log.Warn(id + " skipped (still running)")
 		return
 	}
-	cmd.Dir = s.Cwd
+	cmd.Dir = job.Project.Repo
 	cmd.Env = append(os.Environ(), runlog.Env+"="+logPath)
-	shownPath, _ := filepath.Rel(s.Cwd, logPath)
+	shownPath := statedir.Short(logPath)
 	started := s.Now()
 	if err := cmd.Start(); err != nil {
-		running.done(job.Name)
-		s.Log.Fail(fmt.Sprintf("%s could not start: %s", job.Name, err))
+		running.done(id)
+		s.Log.Fail(fmt.Sprintf("%s could not start: %s", id, err))
 		return
 	}
-	s.Log.Step(ansi.Bold(job.Name) + " started")
+	s.Log.Step(ansi.Bold(id) + " started")
 	s.Log.Field("log", shownPath)
 	children.Go(func() {
 		err := cmd.Wait()
-		running.done(job.Name)
+		running.done(id)
 		elapsed := log.FormatDuration(s.Now().Sub(started))
 		if err == nil {
-			s.Log.OK(fmt.Sprintf("%s finished in %s", ansi.Bold(job.Name), elapsed))
+			s.Log.OK(fmt.Sprintf("%s finished in %s", ansi.Bold(id), elapsed))
 			return
 		}
 		if cmd.ProcessState.ExitCode() == log.ExitStopped {
-			s.Log.Warn(fmt.Sprintf("%s stopped after %s", ansi.Bold(job.Name), elapsed))
+			s.Log.Warn(fmt.Sprintf("%s stopped after %s", ansi.Bold(id), elapsed))
 			return
 		}
 		how := fmt.Sprintf("exited %d", cmd.ProcessState.ExitCode())
 		if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 			how = "killed by " + unixSignalName(status.Signal())
 		}
-		s.Log.Fail(fmt.Sprintf("%s %s after %s", job.Name, how, elapsed))
+		s.Log.Fail(fmt.Sprintf("%s %s after %s", id, how, elapsed))
 		s.Log.Field("log", shownPath)
 	})
 }

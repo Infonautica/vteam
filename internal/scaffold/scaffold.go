@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/leodnlv/vteam/internal/config"
 )
@@ -19,8 +18,6 @@ import (
 var templates embed.FS
 
 var DefaultAgents = []string{"improver", "security-analyst", "coder", "test-writer"}
-
-var gitignoreEntries = []string{".vteam-worktrees/", "vteam/.locks/", "vteam/.logs/", "vteam/.runs/", "vteam/.memory/"}
 
 var ErrExists = errors.New("vteam/ directory already exists. Aborting")
 
@@ -85,44 +82,11 @@ func Init(cwd string, out io.Writer) error {
 		return err
 	}
 
-	if err := updateGitignore(cwd, out); err != nil {
-		return err
-	}
 	for _, agent := range DefaultAgents {
 		fmt.Fprintf(out, "  Created vteam/agents/%s/ (agent.json, AGENT.md, MEMORY.md)\n", agent)
 	}
 	fmt.Fprintln(out, "  Created vteam/agent.schema.json")
 	fmt.Fprintf(out, "  Created vteam/vteam.config.json (aven project: %s)\n", project)
 	fmt.Fprintln(out, "\nDone. Edit each agent's agent.json, AGENT.md, and MEMORY.md, and vteam.config.json, to customize.")
-	return nil
-}
-
-func updateGitignore(cwd string, out io.Writer) error {
-	path := filepath.Join(cwd, ".gitignore")
-	existing, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(path, []byte(strings.Join(gitignoreEntries, "\n")+"\n"), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(out, "  Created .gitignore")
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var missing []string
-	for _, e := range gitignoreEntries {
-		if !strings.Contains(string(existing), e) {
-			missing = append(missing, e)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	updated := string(existing) + "\n" + strings.Join(missing, "\n") + "\n"
-	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "  Updated .gitignore with %s\n", strings.Join(missing, ", "))
 	return nil
 }

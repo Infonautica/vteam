@@ -34,7 +34,7 @@ func TestStartWritesAPerRunFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = r.Close()
-	if want := filepath.Join(dir, "vteam", ".logs", "coder", "2026-04-21T08-40-00-000Z.log"); r.Path != want {
+	if want := filepath.Join(dir, "logs", "coder", "2026-04-21T08-40-00-000Z.log"); r.Path != want {
 		t.Errorf("path = %q, want %q", r.Path, want)
 	}
 }

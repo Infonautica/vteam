@@ -22,7 +22,9 @@ import (
 const Name = "merge-ensurer"
 
 type Deps struct {
-	Cwd      string
+	Cwd string
+	// State is the project state directory (statedir.Project.Dir), which holds the interactive sessions.
+	State    string
 	Config   *config.Config
 	Log      *log.Logger
 	Tasks    tasks.Manager
@@ -189,7 +191,7 @@ func addNote(ctx context.Context, d Deps, t model.Task, text string) {
 // to todo. The worktree is left for the user. Failures are logged; they never fail the sweep.
 func sweepSessions(ctx context.Context, d Deps) []session.Session {
 	var open []session.Session
-	for _, s := range session.List(d.Cwd) {
+	for _, s := range session.List(d.State) {
 		if s.Status == session.Open {
 			open = append(open, s)
 		}
@@ -252,7 +254,7 @@ func abandon(ctx context.Context, d Deps, s session.Session, idx *tasks.Index) e
 		}
 	}
 	s.Status = session.Abandoned
-	if err := session.Save(d.Cwd, s); err != nil {
+	if err := session.Save(d.State, s); err != nil {
 		return err
 	}
 	d.Log.Warn(ansi.Bold(s.Handle) + " " + s.Agent + " session window closed")

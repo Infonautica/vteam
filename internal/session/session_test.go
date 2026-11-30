@@ -38,8 +38,8 @@ func TestSaveLoadAndList(t *testing.T) {
 	if diff := cmp.Diff([]string{"/w/b"}, WorktreePaths(cwd)); diff != "" {
 		t.Error(diff)
 	}
-	if data, _ := os.ReadFile(filepath.Join(Root(cwd), ".gitignore")); string(data) != "*\n" {
-		t.Errorf(".gitignore = %q", data)
+	if _, err := os.Stat(filepath.Join(cwd, "sessions", "run-1", "session.json")); err != nil {
+		t.Errorf("session not under the state directory: %v", err)
 	}
 	if _, err := Load(cwd, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v", err)
