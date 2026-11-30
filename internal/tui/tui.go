@@ -44,7 +44,7 @@ type Project struct {
 
 type Deps struct {
 	Project Project
-	// RenderStatus renders the Overview: vteam status plus the pipeline sections over the last window.
+	// RenderStatus renders the Overview: vteam status --all plus the pipeline sections over the last window.
 	RenderStatus func(ctx context.Context, window time.Duration) ([]string, error)
 	Agents       func(now time.Time) []Agent
 	LoadConfig   func() (*config.Config, error)

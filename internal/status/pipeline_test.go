@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,7 +133,7 @@ func TestWaitingTasksAreOldestFirstAndCapped(t *testing.T) {
 		all = append(all, model.Task{Ref: fmt.Sprintf("T-NEW%d", i), Title: "newer", Status: model.StatusInbox, Severity: model.SeverityLow, CreatedAt: ago(time.Duration(i+1) * time.Minute)})
 	}
 	all = append(all, model.Task{Ref: "T-OLD", Title: "stale finding", Status: model.StatusInbox, Severity: model.SeverityHigh, CreatedAt: ago(50 * time.Hour)})
-	lines := renderWaitingTasks(all, pipelineNow)
+	lines := renderWaiting(collectWaiting("", all, pipelineNow), waitingLimit)
 
 	want := []string{
 		"  ! triage  2d 2h    T-OLD [high] stale finding  by hand",
@@ -220,5 +221,42 @@ func TestRenderAddsThePipelineOnlyWithAWindow(t *testing.T) {
 	}
 	if got := activityCount(t, lines, "picked"); got != 1 {
 		t.Errorf("picked = %d, want the run read from the runs directory", got)
+	}
+}
+
+func TestRenderAllSumsThePipelinesOfEveryProject(t *testing.T) {
+	app, blog := t.TempDir(), t.TempDir()
+	fixture := pipelineFixture().tasks
+	appDeps, blogDeps := deps(app, taskstest.New(fixture...), pipelineNow, nil), deps(blog, taskstest.New(fixture[0]), pipelineNow, nil)
+	blogDeps.Project.Name, blogDeps.Project.Key = "blog", "blog"
+	projects := []Project{{Name: "app", Deps: appDeps}, {Name: "blog", Deps: blogDeps}}
+
+	lines := RenderAll(context.Background(), appDeps.Project.Root, projects, pipelineNow, 24*time.Hour)
+	if got := activityCount(t, lines, "created"); got != 5 {
+		t.Errorf("created = %d, want both projects' tasks", got)
+	}
+}
+
+func TestTasksCreatedAndActivityShareTheirColumns(t *testing.T) {
+	count := regexp.MustCompile(`^  \S+(?: \S+)? +\d+  `)
+	for _, window := range []time.Duration{24 * time.Hour, 7 * 24 * time.Hour} {
+		lines := renderPipeline(pipelineFixture(), window, pipelineNow)
+		row := func(name string) []rune {
+			for _, l := range lines {
+				if strings.HasPrefix(l, "  "+name+" ") {
+					return []rune(l)
+				}
+			}
+			t.Fatalf("no %q row in:\n%s", name, strings.Join(lines, "\n"))
+			return nil
+		}
+		all, created := row("all"), row("created")
+		graphStart := func(r []rune) int { return len([]rune(count.FindString(string(r)))) }
+		if graphStart(all) == 0 || graphStart(all) != graphStart(created) {
+			t.Errorf("%v: graphs start in different columns:\n%s\n%s", window, string(all), string(created))
+		}
+		if len(all) != len(created) {
+			t.Errorf("%v: graphs end in different columns:\n%s\n%s", window, string(all), string(created))
+		}
 	}
 }

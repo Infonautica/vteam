@@ -260,7 +260,7 @@ Shows what is happening now and what will happen next. It reads local state and 
 
 For the full task list, use aven (`aven list --label vteam`).
 
-`vteam status --all` shows the same for every registered project, from any directory: one Scheduler section with every project's crons, then each project's sections with the project name in their titles (`my-app · Running`).
+`vteam status --all` shows every registered project at once, from any directory. It starts with a Projects section listing each project, its repository, and a tally (running, problems, to triage, PRs open, on cron). The other sections are the same as `vteam status`, but each one merges all projects, and every row starts with its project's name. Waiting on you shows the 10 oldest tasks to triage or review across all projects, and a project that fails to load shows its error there.
 
 ### `vteam projects`
 
@@ -276,14 +276,14 @@ Running `vteam` with no arguments inside a project opens a full-screen, keyboard
     - **Stop run** asks before stopping the selected agent's run (see [Stopping a run](#stopping-a-run)). For an agent with a worktree, choose with `j` / `k` between removing the worktree and keeping it for inspection.
     - **Run on cron** opens a dialog prefilled with the enabled pattern, or else the `agent.json` default. As you type it shows the schedule in words, the next three fire times, or the parse error. `tab` toggles saving the pattern as the default in `agent.json` (`vteam.config.json` for the merge ensurer). Confirming enables the cron and, if no scheduler is running, starts one in the background (see [Running on a schedule](#running-on-a-schedule)).
     - **Cron markers** — an agent on cron shows `◷` in the sidebar, its pattern and next run in the details, and a line above its log. All three turn yellow with "paused" when the scheduler is not running.
-- **Overview** — the `vteam status` view, refreshed every 2 seconds. A refresh starts only after the previous one finishes, so a large aven project refreshes less often instead of piling up work. If a refresh fails, the last good view stays and the error appears in the footer. Below the status, pipeline stats cover the last 7 days (`t` switches to 24 hours):
+- **Overview** — the `vteam status --all` view of every registered project, refreshed every 2 seconds. A refresh starts only after the previous one finishes, so large aven projects refresh less often instead of piling up work. If a refresh fails, the last good view stays and the error appears in the footer. Below the status, pipeline stats cover the last 7 days (`t` switches to 24 hours), for all projects together.
   - **Tasks created**: where the window's tasks are now (merged, PR open, todo, inbox, PR closed, …), one bar per agent that found them.
   - **Activity**: tasks created, picked, PRs opened, PRs sent back or closed, and interactive sessions, with a sparkline over the window.
   - **Lead time**: median and p90 from a task's creation to its first PR and from a pick to the push, plus how long inbox tasks and open PRs have been waiting.
 
   vteam records no triage or merge times, so those don't appear.
 
-  Press `c` to clean up abandoned interactive sessions (see [Interactive mode](#interactive-mode---interactive)).
+  Press `c` to clean up the current project's abandoned interactive sessions (see [Interactive mode](#interactive-mode---interactive)).
 - **Info** — the project, `vteam.config.json`, whether the scheduler is running, and each agent's settings, including the tools it is allowed.
 - **About** — what vteam is, its philosophy, the author, and the license.
 

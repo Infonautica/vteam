@@ -181,7 +181,7 @@ func TestRenderFailsWhenTasksCannotBeRead(t *testing.T) {
 func TestRenderSessions(t *testing.T) {
 	cwd := t.TempDir()
 	d := deps(cwd, taskstest.New(), time.Now(), nil)
-	if lines := renderSessions(d, time.Now()); lines != nil {
+	if lines := (report{projects: []projectStatus{{d: d}}, now: time.Now()}).renderSessions(); lines != nil {
 		t.Errorf("lines = %v", lines)
 	}
 	kept := t.TempDir()
@@ -198,7 +198,7 @@ func TestRenderSessions(t *testing.T) {
 	save("run-3", "cleaned", session.Abandoned, filepath.Join(cwd, "gone"))
 	save("run-4", "done", session.Submitted, "/w/done")
 
-	text := ansi.Strip(strings.Join(renderSessions(d, now), "\n"))
+	text := ansi.Strip(strings.Join((report{projects: []projectStatus{{d: d}}, now: now}).renderSessions(), "\n"))
 	for _, want := range []string{"Interactive sessions", "coder  open-one · 1h", "APP-1 [high] Fix it", "left · abandoned", "workmux remove left"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -230,21 +230,98 @@ func TestRenderWarnsAboutLargeMemoryFacts(t *testing.T) {
 	}
 }
 
-func TestRenderAllPrefixesSectionsWithTheProject(t *testing.T) {
+func TestRenderAllMergesProjectsIntoOneSetOfSections(t *testing.T) {
 	app, blog := t.TempDir(), t.TempDir()
 	agent(t, app, "coder", `{"input":"task"}`)
-	appDeps, blogDeps := deps(app, taskstest.New(), time.Now(), nil), deps(blog, taskstest.New(), time.Now(), nil)
+	agent(t, blog, "coder", `{"input":"task"}`)
+	now := time.Now()
+	appTasks := taskstest.New(
+		task("APP-1", "Old finding", "inbox", "low", nil),
+		task("APP-2", "In review", "done", "low", map[string]string{"pr-url": "https://github.com/o/app/pull/2"}),
+	)
+	blogInbox := task("BLOG-1", "Older finding", "inbox", "high", nil)
+	blogInbox.CreatedAt = "2025-12-01T00:00:00Z"
+	appDeps, blogDeps := deps(app, appTasks, now, nil), deps(blog, taskstest.New(blogInbox), now, nil)
 	blogDeps.Project.Name, blogDeps.Project.Key = "blog", "blog"
 	blogDeps.Project.Root = appDeps.Project.Root
 	projects := []Project{{Name: "app", Deps: appDeps}, {Name: "blog", Deps: blogDeps}, {Name: "broken", Err: errors.New("invalid vteam.config.json")}}
 
-	out := ansi.Strip(strings.Join(RenderAll(context.Background(), appDeps.Project.Root, projects, time.Now()), "\n"))
-	for _, want := range []string{"vteam ▸ status   3 projects", "▍ Scheduler", "▍ app · Running", "▍ app · Up next", "▍ blog · Running", "▍ broken", "✗ invalid vteam.config.json"} {
+	lines := RenderAll(context.Background(), appDeps.Project.Root, projects, now, 0)
+	out := ansi.Strip(strings.Join(lines, "\n"))
+	for _, want := range []string{
+		"vteam ▸ status   3 projects",
+		"  • app     coder  nothing ready\n  • blog    coder  nothing ready",
+		"  • app     APP-2 In review  https://github.com/o/app/pull/2",
+		"  ✗ broken  invalid vteam.config.json",
+		"blog    triage  ",
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if strings.Count(out, "Scheduler") != 1 || strings.Index(out, "Scheduler") > strings.Index(out, "app · Running") {
-		t.Errorf("want one Scheduler section before the projects:\n%s", out)
+	for _, section := range []string{"Projects (3)", "Running", "Scheduler", "Up next", "Awaiting merge (1)", "Waiting on you"} {
+		if n := strings.Count(out, "▍ "+section); n != 1 {
+			t.Errorf("%d %q sections, want 1:\n%s", n, section, out)
+		}
+	}
+	if strings.Index(out, "BLOG-1") > strings.Index(out, "APP-1") {
+		t.Errorf("want waiting tasks merged oldest first:\n%s", out)
+	}
+	if strings.Contains(out, "Projects · last") {
+		t.Errorf("want no pipeline without a window:\n%s", out)
+	}
+}
+
+func TestRenderAllOmitsTheTagForOneProject(t *testing.T) {
+	cwd := t.TempDir()
+	agent(t, cwd, "coder", `{"input":"task"}`)
+	d := deps(cwd, taskstest.New(), time.Now(), nil)
+	out := ansi.Strip(strings.Join(RenderAll(context.Background(), d.Project.Root, []Project{{Name: "app", Deps: d}}, time.Now(), 0), "\n"))
+	if !strings.Contains(out, "  • coder  nothing ready") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestRenderAllShowsWhyAProjectFailedToLoad(t *testing.T) {
+	d := deps(t.TempDir(), taskstest.New(), time.Now(), nil)
+	d.Tasks = failingTasks{taskstest.New()}
+	out := ansi.Strip(strings.Join(RenderAll(context.Background(), d.Project.Root, []Project{{Name: "app", Deps: d}}, time.Now(), 0), "\n"))
+	if !strings.Contains(out, "  ✗ app: aven down") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestRenderAllListsEveryProjectFirst(t *testing.T) {
+	app, blog := t.TempDir(), t.TempDir()
+	agent(t, app, "coder", `{"input":"task"}`)
+	agent(t, blog, "coder", `{"input":"task"}`)
+	now := time.Now()
+	stuck := task("APP-3", "Tried too often", "todo", "low", nil)
+	stuck.RetryCount = 3
+	appTasks := taskstest.New(
+		task("APP-1", "Finding", "inbox", "low", nil),
+		task("APP-2", "In review", "done", "low", map[string]string{"pr-url": "u2"}),
+		stuck,
+	)
+	appDeps, blogDeps := deps(app, appTasks, now, nil), deps(blog, taskstest.New(), now, nil)
+	blogDeps.Project.Name, blogDeps.Project.Key = "blog", "blog"
+	blogDeps.Project.Root = appDeps.Project.Root
+	projects := []Project{
+		{Name: "app", Repo: "/src/app", Deps: appDeps},
+		{Name: "blog", Repo: "/src/blog", Deps: blogDeps},
+		{Name: "broken", Repo: "/src/broken-repo", Err: errors.New("invalid vteam.config.json")},
+	}
+
+	lines := RenderAll(context.Background(), appDeps.Project.Root, projects, now, 0)
+	want := []string{
+		"vteam ▸ status   3 projects",
+		log.FormatSection("Projects (3)"),
+		"  ! app     /src/app          1 problems · 1 to triage · 1 PRs open",
+		"  • blog    /src/blog         idle",
+		"  ✗ broken  /src/broken-repo  failed to load",
+		log.FormatSection("Running"),
+	}
+	if diff := cmp.Diff(want, lines[:len(want)]); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
 	}
 }

@@ -22,13 +22,14 @@ cp $WORK/files/clash.json vteam/vteam.config.json
 ! exec vteam status
 stderr 'aven project "app" is already used by .*app; give this project another tasks.project'
 
-# status --all works from anywhere and shows one scheduler with every project's crons.
+# status --all works from anywhere: one set of sections, every row tagged with its project.
 cd $WORK
 exec vteam status --all
 stdout 'vteam ▸ status   2 projects'
 stdout '• blog/merge-ensurer'
-stdout 'app · Running'
-stdout 'blog · Running'
+stdout '• app +coder +nothing ready'
+stdout '• blog +coder +nothing ready'
+! stdout 'app · Running'
 
 # State an older vteam left in vteam/ moves on the next command.
 cd app

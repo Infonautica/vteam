@@ -54,10 +54,9 @@ var stages = []stage{
 	stageRejected: {"rejected", "░", ansi.Muted},
 }
 
-const (
-	createdBarWidth  = 40
-	activityBarWidth = 16
-)
+// graphWidth is how wide the bars of Tasks created and the bar plus sparkline of Activity are, so the two
+// sections line up.
+const graphWidth = 40
 
 func stageOf(t model.Task) int {
 	hasPR := t.Metadata[model.MetaPRURL] != ""
@@ -89,8 +88,14 @@ func renderPipeline(p pipelineData, window time.Duration, now time.Time) []strin
 	since := now.Add(-window)
 	in := func(t time.Time) bool { return t.After(since) && !t.After(now) }
 	label := "last " + windowLabel(window)
-	lines := renderCreated(p, in, label)
-	lines = append(lines, renderActivity(p, since, window, label)...)
+	width := len("sent back")
+	for _, t := range p.tasks {
+		if created, ok := parseTime(t.CreatedAt); ok && in(created) {
+			width = max(width, len(origin(t)))
+		}
+	}
+	lines := renderCreated(p, in, label, width)
+	lines = append(lines, renderActivity(p, since, window, label, width)...)
 	return append(lines, renderLeadTime(p, in, label, now)...)
 }
 
@@ -130,7 +135,8 @@ func firstPR(t model.Task) (time.Time, bool) {
 	return parseTime(t.Metadata[model.MetaCompleted])
 }
 
-func renderCreated(p pipelineData, in func(time.Time) bool, label string) []string {
+// renderCreated draws its rows with names in a column width wide.
+func renderCreated(p pipelineData, in func(time.Time) bool, label string, width int) []string {
 	byOrigin := map[string][]int{}
 	total := make([]int, len(stages))
 	n := 0
@@ -154,17 +160,15 @@ func renderCreated(p pipelineData, in func(time.Time) bool, label string) []stri
 	}
 
 	origins := make([]string, 0, len(byOrigin))
-	width := len("all")
 	for o := range byOrigin {
 		origins = append(origins, o)
-		width = max(width, len(o))
 	}
 	slices.SortFunc(origins, func(a, b string) int {
 		return cmp.Or(cmp.Compare(sum(byOrigin[b]), sum(byOrigin[a])), cmp.Compare(a, b))
 	})
 	row := func(name string, counts []int) string {
 		c := sum(counts)
-		bar := stackedBar(counts, max(1, int(math.Round(float64(c)/float64(n)*createdBarWidth))))
+		bar := stackedBar(counts, max(1, int(math.Round(float64(c)/float64(n)*graphWidth))))
 		return "  " + ansi.Bold(log.PadEnd(name, width)) + fmt.Sprintf("  %4d  ", c) + bar
 	}
 	if len(origins) > 1 {
@@ -181,7 +185,7 @@ func renderCreated(p pipelineData, in func(time.Time) bool, label string) []stri
 		}
 	}
 	lines = append(lines, "")
-	indent := strings.Repeat(" ", 2+width+8)
+	indent := strings.Repeat(" ", 2+width+2+4+2)
 	for _, l := range wrapJoined(legend, "   ", 60) {
 		lines = append(lines, indent+l)
 	}
@@ -226,7 +230,8 @@ type activity struct {
 	note  string
 }
 
-func renderActivity(p pipelineData, since time.Time, window time.Duration, label string) []string {
+// renderActivity draws its rows with names in a column width wide.
+func renderActivity(p pipelineData, since time.Time, window time.Duration, label string, width int) []string {
 	now := since.Add(window)
 	in := func(t time.Time) bool { return t.After(since) && !t.After(now) }
 	byRef := map[string]model.Task{}
@@ -288,10 +293,11 @@ func renderActivity(p pipelineData, since time.Time, window time.Duration, label
 	if window > 48*time.Hour {
 		buckets = 14
 	}
+	barWidth := graphWidth - 2 - buckets
 	lines := []string{log.FormatSection("Activity · " + label)}
 	for _, r := range rows {
-		line := "  " + ansi.Bold(log.PadEnd(r.name, 10)) + fmt.Sprintf("%4d  ", len(r.times)) +
-			r.paint(log.PadEnd(hbar(len(r.times), most, activityBarWidth), activityBarWidth)) + "  " +
+		line := "  " + ansi.Bold(log.PadEnd(r.name, width)) + fmt.Sprintf("  %4d  ", len(r.times)) +
+			r.paint(log.PadEnd(hbar(len(r.times), most, barWidth), barWidth)) + "  " +
 			r.paint(spark(bucketize(r.times, since, window, buckets)))
 		if r.note != "" {
 			line += "  " + ansi.Muted(r.note)

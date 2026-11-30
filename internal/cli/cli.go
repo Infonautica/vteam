@@ -258,18 +258,17 @@ func statusDeps(dir string, p statedir.Project, cfg *config.Config) status.Deps 
 	}
 }
 
-func renderStatus(ctx context.Context, dir string, p statedir.Project, pipeline time.Duration) ([]string, error) {
+func renderStatus(ctx context.Context, dir string, p statedir.Project) ([]string, error) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return nil, err
 	}
-	deps := statusDeps(dir, p, cfg)
-	deps.Pipeline = pipeline
-	return status.Render(ctx, deps)
+	return status.Render(ctx, statusDeps(dir, p, cfg))
 }
 
 // renderAllStatus renders vteam status --all over every registered project whose repository still uses it.
-func renderAllStatus(ctx context.Context) ([]string, error) {
+// A non-zero pipeline adds the pipeline sections, as on the TUI's Overview.
+func renderAllStatus(ctx context.Context, pipeline time.Duration) ([]string, error) {
 	root, err := statedir.Root()
 	if err != nil {
 		return nil, err
@@ -283,7 +282,7 @@ func renderAllStatus(ctx context.Context) ([]string, error) {
 		if l.Missing || l.RenamedTo != "" {
 			continue
 		}
-		sp := status.Project{Name: l.Name}
+		sp := status.Project{Name: l.Name, Repo: l.Repo}
 		if cfg, err := config.Load(l.Repo); err != nil {
 			sp.Err = err
 		} else {
@@ -291,7 +290,7 @@ func renderAllStatus(ctx context.Context) ([]string, error) {
 		}
 		projects = append(projects, sp)
 	}
-	return status.RenderAll(ctx, root, projects, time.Now()), nil
+	return status.RenderAll(ctx, root, projects, time.Now(), pipeline), nil
 }
 
 // runTUI opens the TUI in a terminal inside a vteam project, and prints help everywhere else.
@@ -315,10 +314,8 @@ func runTUI(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	return tui.Run(cmd.Context(), tui.Deps{
-		Project: loadProject(cmd.Context(), dir, p),
-		RenderStatus: func(ctx context.Context, window time.Duration) ([]string, error) {
-			return renderStatus(ctx, dir, p, window)
-		},
+		Project:      loadProject(cmd.Context(), dir, p),
+		RenderStatus: renderAllStatus,
 		Agents:       func(now time.Time) []tui.Agent { return tui.LoadAgents(dir, p.Dir(), now) },
 		LoadConfig:   func() (*config.Config, error) { return config.Load(dir) },
 		SchedulerPID: func() int { return schedule.ReadPID(p.Root) },
@@ -380,7 +377,7 @@ func statusCmd() *cobra.Command {
 			var lines []string
 			if all {
 				var err error
-				if lines, err = renderAllStatus(cmd.Context()); err != nil {
+				if lines, err = renderAllStatus(cmd.Context(), 0); err != nil {
 					return err
 				}
 			} else {
@@ -395,7 +392,7 @@ func statusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if lines, err = renderStatus(cmd.Context(), dir, p, 0); err != nil {
+				if lines, err = renderStatus(cmd.Context(), dir, p); err != nil {
 					return err
 				}
 			}
