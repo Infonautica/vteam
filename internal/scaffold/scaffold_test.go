@@ -1,7 +1,6 @@
 package scaffold
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,11 +14,11 @@ func initProject(t *testing.T) (string, string) {
 	t.Helper()
 	cwd := filepath.Join(t.TempDir(), "my-app")
 	_ = os.Mkdir(cwd, 0o755)
-	var out bytes.Buffer
-	if err := Init(cwd, &out); err != nil {
+	res, err := Init(cwd)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return cwd, out.String()
+	return cwd, strings.Join(Render(res, "~/state/my-app"), "\n")
 }
 
 func read(t *testing.T, path string) string {
@@ -46,7 +45,7 @@ func TestInitScaffoldsTheVteamDirectory(t *testing.T) {
 	if read(t, filepath.Join(cwd, "vteam", "agent.schema.json")) != string(config.AgentSchemaJSON) {
 		t.Error("schema differs")
 	}
-	if !strings.Contains(out, "Created vteam/vteam.config.json (aven project: my-app)") {
+	if !strings.Contains(out, "aven project: my-app") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -97,7 +96,7 @@ func TestInitLeavesGitignoreAlone(t *testing.T) {
 func TestInitRefusesAnExistingVteamDirectory(t *testing.T) {
 	cwd := t.TempDir()
 	_ = os.Mkdir(filepath.Join(cwd, "vteam"), 0o755)
-	if err := Init(cwd, &bytes.Buffer{}); !errors.Is(err, ErrExists) {
+	if _, err := Init(cwd); !errors.Is(err, ErrExists) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -106,7 +105,7 @@ func TestInitReportsWriteFailures(t *testing.T) {
 	readOnly := t.TempDir()
 	_ = os.Chmod(readOnly, 0o555)
 	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o755) })
-	if err := Init(readOnly, &bytes.Buffer{}); err == nil {
+	if _, err := Init(readOnly); err == nil {
 		t.Error("read-only project accepted")
 	}
 

@@ -119,14 +119,16 @@ func initCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := scaffold.Init(dir, cmd.OutOrStdout()); err != nil {
+			res, err := scaffold.Init(dir)
+			if err != nil {
 				return err
 			}
 			p, err := openProject(dir, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Logs, memory, run state, and worktrees go to %s ('vteam projects' lists every project).\n", statedir.Short(p.Dir()))
+			lines := scaffold.Render(res, statedir.Short(p.Dir()))
+			fmt.Fprintln(cmd.OutOrStdout(), strings.Join(append(lines, ""), "\n"))
 			return nil
 		},
 	}

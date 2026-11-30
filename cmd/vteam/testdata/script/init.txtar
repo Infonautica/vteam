@@ -2,8 +2,10 @@
 mkdir my-app
 cd my-app
 exec vteam init
-stdout 'Created vteam/vteam.config.json \(aven project: my-app\)'
-stdout 'go to ~/\.local/state/vteam/projects/my-app'
+stdout 'vteam ▸ init   aven: my-app · label: vteam'
+stdout '✓ vteam/vteam.config.json +aven project: my-app'
+stdout '✓ vteam/agents/coder/ +agent.json · AGENT.md · MEMORY.md'
+stdout '• ~/\.local/state/vteam/projects/my-app'
 ! exists .gitignore
 exists vteam/agents/coder/agent.json vteam/agents/improver/AGENT.md vteam/agents/test-writer/MEMORY.md vteam/agent.schema.json
 grep '"project": "my-app"' vteam/vteam.config.json

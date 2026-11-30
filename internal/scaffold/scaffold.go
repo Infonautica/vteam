@@ -6,12 +6,12 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/leodnlv/vteam/internal/ansi"
 	"github.com/leodnlv/vteam/internal/config"
+	"github.com/leodnlv/vteam/internal/log"
 )
 
 //go:embed templates
@@ -42,51 +42,78 @@ func indentJSON(v any) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func Init(cwd string, out io.Writer) error {
+type Result struct {
+	Project string
+	Label   string
+}
+
+func Init(cwd string) (Result, error) {
 	vteamDir := filepath.Join(cwd, "vteam")
 	if _, err := os.Stat(vteamDir); err == nil {
-		return ErrExists
+		return Result{}, ErrExists
 	}
-	fmt.Fprintln(out, "Scaffolding vteam/ directory...")
 
 	for _, agent := range DefaultAgents {
 		dir := filepath.Join(vteamDir, "agents", agent)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
+			return Result{}, err
 		}
 		for src, dest := range map[string]string{".agent.json": "agent.json", ".agent.md": "AGENT.md", ".memory.md": "MEMORY.md"} {
 			if err := copyTemplate(agent+src, filepath.Join(dir, dest)); err != nil {
-				return err
+				return Result{}, err
 			}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(vteamDir, "agent.schema.json"), config.AgentSchemaJSON, 0o644); err != nil {
-		return err
+		return Result{}, err
 	}
 
 	raw, err := Template("vteam.config.json")
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	var cfg map[string]any
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return err
+		return Result{}, err
 	}
+	tasks := cfg["tasks"].(map[string]any)
 	project := filepath.Base(cwd)
-	cfg["tasks"].(map[string]any)["project"] = project
+	tasks["project"] = project
 	data, err := indentJSON(cfg)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	if err := os.WriteFile(config.ConfigPath(cwd), data, 0o644); err != nil {
-		return err
+		return Result{}, err
+	}
+	label, _ := tasks["label"].(string)
+	return Result{Project: project, Label: label}, nil
+}
+
+func Render(res Result, stateDir string) []string {
+	type entry struct{ path, detail string }
+	entries := []entry{{"vteam/vteam.config.json", "aven project: " + res.Project}}
+	for _, agent := range DefaultAgents {
+		entries = append(entries, entry{"vteam/agents/" + agent + "/", "agent.json · AGENT.md · MEMORY.md"})
+	}
+	entries = append(entries, entry{"vteam/agent.schema.json", "editor autocomplete for agent.json"})
+	width := 0
+	for _, e := range entries {
+		width = max(width, len(e.path))
 	}
 
-	for _, agent := range DefaultAgents {
-		fmt.Fprintf(out, "  Created vteam/agents/%s/ (agent.json, AGENT.md, MEMORY.md)\n", agent)
+	lines := []string{log.FormatBanner("init", "aven: "+res.Project+" · label: "+res.Label), log.FormatSection("Created")}
+	for _, e := range entries {
+		lines = append(lines, log.FormatListItem(ansi.OK("✓"), ansi.Bold(log.PadEnd(e.path, width))+"  "+ansi.Muted(e.detail)))
 	}
-	fmt.Fprintln(out, "  Created vteam/agent.schema.json")
-	fmt.Fprintf(out, "  Created vteam/vteam.config.json (aven project: %s)\n", project)
-	fmt.Fprintln(out, "\nDone. Edit each agent's agent.json, AGENT.md, and MEMORY.md, and vteam.config.json, to customize.")
-	return nil
+	lines = append(lines,
+		log.FormatSection("State"),
+		log.FormatListItem(ansi.Info("•"), ansi.Bold(stateDir)),
+		log.FormatListDetail("holds", "logs, memory, run state, and worktrees, outside the repo "+ansi.Muted("('vteam projects' lists every project)")),
+		log.FormatSection("Next steps"),
+		log.FormatListItem(ansi.Info("1"), "tune the agents in "+ansi.Bold("vteam/agents/<name>/")+ansi.Muted("  (agent.json, AGENT.md, MEMORY.md)")),
+		log.FormatListItem(ansi.Info("2"), "run "+ansi.Bold("'vteam'")+" to open the TUI, start the improver, and enable crons"),
+		log.FormatListItem(ansi.Info("3"), "triage its findings in aven: move the ones worth fixing from inbox to todo"),
+	)
+	return lines
 }
