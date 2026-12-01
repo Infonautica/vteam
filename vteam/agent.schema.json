@@ -27,7 +27,8 @@
       "type": "string",
       "enum": [
         "task",
-        "pr"
+        "pr",
+        "review"
       ]
     },
     "taskFilter": {
@@ -66,6 +67,29 @@
           }
         ]
       }
+    },
+    "reviewFilter": {
+      "type": "object",
+      "properties": {
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "drafts": {
+          "type": "boolean"
+        },
+        "skipLabels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "prTriggerLabel": {
       "type": "string"

@@ -1,13 +1,12 @@
 {
   "baseBranch": "main",
-  "platform": "github",
-  "tasks": {
-    "maxRetries": 3,
-    "project": "vteam",
-    "label": "vteam"
-  },
   "mergeEnsurer": {
     "cron": "*/15 * * * *",
     "label": "vteam:changes-requested"
+  },
+  "tasks": {
+    "label": "vteam",
+    "maxRetries": 3,
+    "project": "vteam"
   }
 }

@@ -1,0 +1,28 @@
+{
+  "$schema": "../../agent.schema.json",
+  "model": "opus",
+  "cron": "*/30 * * * *",
+  "input": "review",
+  "worktree": true,
+  "readOnly": true,
+  "reviewFilter": {
+    "authors": [],
+    "drafts": false,
+    "skipLabels": [
+      "no-bot-review"
+    ]
+  },
+  "allowedTools": [
+    "Read",
+    "Glob",
+    "Grep",
+    "Bash(git diff *)",
+    "Bash(git log *)",
+    "Bash(git show *)",
+    "Bash(git blame *)",
+    "Bash(git fetch *)"
+  ],
+  "memory": {
+    "model": "haiku"
+  }
+}
