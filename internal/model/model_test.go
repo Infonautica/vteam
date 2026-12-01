@@ -174,8 +174,9 @@ func TestContentUnmarshalErrors(t *testing.T) {
 		raw     string
 		wantErr string
 	}{
-		{"unknown type", `{"type":"review","body":"x"}`, `content.type: expected "task", "tasks" or "generic", got "review"`},
-		{"missing type", `{"body":"x"}`, `content.type: expected "task", "tasks" or "generic", got ""`},
+		{"unknown type", `{"type":"other","body":"x"}`, `content.type: expected "task", "tasks", "review" or "generic", got "other"`},
+		{"missing type", `{"body":"x"}`, `content.type: expected "task", "tasks", "review" or "generic", got ""`},
+		{"review with a string body", `{"type":"review","body":"x"}`, `content.body: json: cannot unmarshal string`},
 		{"generic body is not a string", `{"type":"generic","body":{"a":1}}`, "content.body:"},
 		{"task body is not an object", `{"type":"task","body":"just text"}`, "content.body:"},
 		{"task body missing", `{"type":"task"}`, "content.body:"},

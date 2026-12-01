@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -324,4 +325,88 @@ func (g *GitHub) CreatePR(ctx context.Context, req PRRequest) (string, error) {
 	}
 	out, err := g.gh(ctx, args...)
 	return strings.TrimSpace(out), err
+}
+
+func (g *GitHub) OpenPRs(ctx context.Context) ([]model.OpenPR, error) {
+	out, err := g.gh(ctx, "pr", "list", "--state", "open", "--limit", "200", "--json",
+		"number,title,url,author,body,headRefName,headRefOid,baseRefName,isDraft,labels,isCrossRepository,createdAt")
+	if err != nil {
+		return nil, err
+	}
+	var items []struct {
+		Number            int                     `json:"number"`
+		Title             string                  `json:"title"`
+		URL               string                  `json:"url"`
+		Author            ghAuthor                `json:"author"`
+		Body              string                  `json:"body"`
+		HeadRefName       string                  `json:"headRefName"`
+		HeadRefOid        string                  `json:"headRefOid"`
+		BaseRefName       string                  `json:"baseRefName"`
+		IsDraft           bool                    `json:"isDraft"`
+		Labels            []struct{ Name string } `json:"labels"`
+		IsCrossRepository bool                    `json:"isCrossRepository"`
+		CreatedAt         string                  `json:"createdAt"`
+	}
+	if err := decode(out, "gh pr list", &items); err != nil {
+		return nil, err
+	}
+	prs := make([]model.OpenPR, len(items))
+	for i, it := range items {
+		labels := make([]string, len(it.Labels))
+		for j, l := range it.Labels {
+			labels[j] = l.Name
+		}
+		prs[i] = model.OpenPR{
+			ReviewablePR: model.ReviewablePR{Number: it.Number, Title: it.Title, Branch: it.HeadRefName, URL: it.URL},
+			Author:       it.Author.Login, Body: it.Body, BaseBranch: it.BaseRefName, HeadSHA: it.HeadRefOid,
+			Draft: it.IsDraft, Labels: labels, Fork: it.IsCrossRepository, CreatedAt: it.CreatedAt,
+		}
+	}
+	return prs, nil
+}
+
+func (g *GitHub) ReviewBodies(ctx context.Context, number int) ([]string, error) {
+	out, err := g.gh(ctx, "api", "--paginate", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/reviews?per_page=100", number))
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := decodeList[struct {
+		Body string `json:"body"`
+	}](out, "gh api pull reviews")
+	if err != nil {
+		return nil, err
+	}
+	bodies := make([]string, len(reviews))
+	for i, r := range reviews {
+		bodies[i] = r.Body
+	}
+	return bodies, nil
+}
+
+func (g *GitHub) PRDiff(ctx context.Context, pr model.OpenPR) (model.PRDiff, error) {
+	out, err := g.gh(ctx, "pr", "diff", strconv.Itoa(pr.Number), "--color", "never")
+	if err != nil {
+		return model.PRDiff{}, err
+	}
+	return model.PRDiff{Refs: model.DiffRefs{Head: pr.HeadSHA}, Patch: out}, nil
+}
+
+func (g *GitHub) PostReview(ctx context.Context, number int, refs model.DiffRefs, review model.CodeReview) ([]int, error) {
+	type comment struct {
+		Path string `json:"path"`
+		Line int    `json:"line"`
+		Side string `json:"side"`
+		Body string `json:"body"`
+	}
+	comments := make([]comment, len(review.Comments))
+	for i, c := range review.Comments {
+		comments[i] = comment{Path: c.Path, Line: c.Line, Side: "RIGHT", Body: c.Body}
+	}
+	payload, err := json.Marshal(map[string]any{"commit_id": refs.Head, "body": review.Body, "event": "COMMENT", "comments": comments})
+	if err != nil {
+		return nil, err
+	}
+	_, err = g.Exec.Run(ctx, execx.Cmd{Name: "gh", Dir: g.Dir, Stdin: string(payload), Args: []string{
+		"api", "-X", "POST", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/reviews", number), "-H", "Content-Type: application/json", "--input", "-"}})
+	return nil, err
 }

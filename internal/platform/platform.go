@@ -33,6 +33,15 @@ type Platform interface {
 	PostComment(ctx context.Context, number int, body string) error
 	RemoveLabel(ctx context.Context, number int, label string) error
 	CreatePR(ctx context.Context, req PRRequest) (string, error)
+	// OpenPRs lists every open pull request, for code review agents to pick from.
+	OpenPRs(ctx context.Context) ([]model.OpenPR, error)
+	// ReviewBodies returns the text of the PR's reviews (GitHub) or notes (GitLab), oldest first.
+	ReviewBodies(ctx context.Context, number int) ([]string, error)
+	// PRDiff returns the PR's diff as the platform shows it and the commits a review comment is anchored to.
+	PRDiff(ctx context.Context, pr model.OpenPR) (model.PRDiff, error)
+	// PostReview posts a comment-only review. An error means nothing was posted; failed are the indexes of inline
+	// comments the platform rejected after the review text went up.
+	PostReview(ctx context.Context, number int, refs model.DiffRefs, review model.CodeReview) (failed []int, err error)
 }
 
 // New returns the client for p, or one that detects the platform from the origin remote when p is empty.
@@ -63,6 +72,20 @@ func decode(out, what string, v any) error {
 		return fmt.Errorf("parse %s: %w", what, err)
 	}
 	return nil
+}
+
+// decodeList decodes one JSON array or several in a row, which is what paginated gh and glab api calls print.
+func decodeList[T any](out, what string) ([]T, error) {
+	dec := json.NewDecoder(strings.NewReader(out))
+	var all []T
+	for dec.More() {
+		var page []T
+		if err := dec.Decode(&page); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", what, err)
+		}
+		all = append(all, page...)
+	}
+	return all, nil
 }
 
 func sortByCreated(comments []model.ReviewComment) []model.ReviewComment {

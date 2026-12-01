@@ -5,7 +5,9 @@ import (
 )
 
 type SchemaOptions struct {
-	TaskContent   bool
+	TaskContent bool
+	// ReviewContent offers only the code review content and leaves out the commit fields, for input: review agents.
+	ReviewContent bool
 	Memory        bool
 	ThreadReplies bool
 }
@@ -50,13 +52,31 @@ func Schema(o SchemaOptions) string {
 		}, "type", "body")
 	}
 
+	if o.ReviewContent {
+		content = strictObject(map[string]any{
+			"type": map[string]any{"type": "string", "enum": []string{"review"}},
+			"body": strictObject(map[string]any{
+				"comments": map[string]any{
+					"type": "array",
+					"items": strictObject(map[string]any{
+						"path": stringSchema(1),
+						"line": map[string]any{"type": "integer", "minimum": 1},
+						"body": stringSchema(1),
+					}, "path", "line", "body"),
+				},
+			}, "comments"),
+		}, "type", "body")
+	}
+
 	properties := map[string]any{
 		"status":        map[string]any{"type": "string", "enum": []string{"completed", "partial", "blocked", "failed"}},
 		"summary":       stringSchema(0),
 		"content":       content,
-		"filesChanged":  stringArray(0),
-		"commitMessage": strictObject(map[string]any{"subject": stringSchema(1), "body": stringSchema(0)}, "subject", "body"),
 		"blockerReason": stringSchema(0),
+	}
+	if !o.ReviewContent {
+		properties["filesChanged"] = stringArray(0)
+		properties["commitMessage"] = strictObject(map[string]any{"subject": stringSchema(1), "body": stringSchema(0)}, "subject", "body")
 	}
 	if o.Memory {
 		properties["memoryUpdate"] = stringSchema(0)

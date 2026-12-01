@@ -1,0 +1,90 @@
+# A review agent reviews a teammate's PR once per head commit and posts the review through gh.
+[!aven] skip 'aven is not installed'
+mkdir $FAKE_DIR/claude
+
+exec git init -q --bare origin.git
+mkdir app
+cd app
+exec git init -q -b main
+cp ../files/app.go app.go
+exec git add -A
+exec git commit -q -m init
+exec git remote add origin $WORK/origin.git
+exec git push -q origin main
+exec git checkout -q -b greeting
+cp ../files/app-greeting.go app.go
+exec git commit -q -am 'add greeting'
+exec git push -q origin greeting
+exec git checkout -q main
+
+mkdir vteam/agents/reviewer
+cp ../files/vteam.config.json vteam/vteam.config.json
+cp ../files/reviewer.json vteam/agents/reviewer/agent.json
+cp ../files/prompt.md vteam/agents/reviewer/AGENT.md
+cp ../files/pr-list.json $FAKE_DIR/gh-pr-list.json
+cp ../files/pr.diff $FAKE_DIR/gh-pr-diff
+
+exec vteam run
+stdout '^  reviewer  \(worktree, readOnly, input: review\)$'
+
+# The reviewer picks amy's PR (zed is not in the filter), reads the diff, and posts one comment-only review.
+cp ../files/review.json $FAKE_DIR/claude/1.json
+exec vteam run reviewer
+stdout 'picked PR #7 by amy: Add greeting'
+stdout 'checking out PR branch greeting'
+stdout '✓ posted review on PR #7 \(2 inline comments\)'
+stdout '1 comments were on lines outside the diff, placed on the nearest diff line'
+stdout '✓ reviewer completed in'
+grep '## Pull Request Under Review' $FAKE_DIR/claude/prompts.log
+grep '\+func Greet\(\) string' $FAKE_DIR/claude/prompts.log
+grep '- `app.go`: 1-3' $FAKE_DIR/claude/prompts.log
+grep 'api -X POST repos/\{owner\}/\{repo\}/pulls/7/reviews' $FAKE_DIR/gh.log
+grep '"commit_id":"1111111111111111111111111111111111111111"' $FAKE_DIR/gh-review-post.json
+grep '"event":"COMMENT"' $FAKE_DIR/gh-review-post.json
+grep '"path":"app.go","line":3,"side":"RIGHT"' $FAKE_DIR/gh-review-post.json
+grep '\*\*Line 40:\*\* Not in the diff.' $FAKE_DIR/gh-review-post.json
+grep 'vteam-review agent=reviewer sha=1111111111111111111111111111111111111111' $FAKE_DIR/gh-review-post.json
+exec ls -A $STATE/projects/e2e/worktrees
+! stdout .
+exec git -C ../origin.git log greeting --format=%s -1
+stdout '^add greeting$'
+
+# The posted review carries the marker, so the same head is not reviewed again.
+exec vteam run reviewer
+stdout 'no pull requests to review \(2 open, 1 match the filter, all reviewed at their head\)'
+
+-- files/app.go --
+package app
+-- files/app-greeting.go --
+package app
+
+func Greet() string { return "hi" }
+-- files/prompt.md --
+You review pull requests.
+-- files/vteam.config.json --
+{
+  "baseBranch": "main",
+  "platform": "github",
+  "tasks": { "maxRetries": 3, "project": "e2e" }
+}
+-- files/reviewer.json --
+{ "input": "review", "worktree": true, "readOnly": true, "reviewFilter": { "authors": ["amy"] } }
+-- files/pr-list.json --
+[
+  {"number":7,"title":"Add greeting","url":"https://github.com/org/repo/pull/7","author":{"login":"amy"},"body":"Says hi.",
+   "headRefName":"greeting","headRefOid":"1111111111111111111111111111111111111111","baseRefName":"main","isDraft":false,
+   "labels":[],"isCrossRepository":false,"createdAt":"2026-11-01T00:00:00Z"},
+  {"number":8,"title":"Other","url":"https://github.com/org/repo/pull/8","author":{"login":"zed"},"body":"",
+   "headRefName":"other","headRefOid":"2222222222222222222222222222222222222222","baseRefName":"main","isDraft":false,
+   "labels":[],"isCrossRepository":false,"createdAt":"2026-10-01T00:00:00Z"}
+]
+-- files/pr.diff --
+diff --git a/app.go b/app.go
+--- a/app.go
++++ b/app.go
+@@ -1 +1,3 @@
+ package app
++
++func Greet() string { return "hi" }
+-- files/review.json --
+{"status":"completed","summary":"Reviewed the greeting.","content":{"type":"review","body":{"comments":[{"path":"app.go","line":3,"body":"Add a doc comment."},{"path":"app.go","line":40,"body":"Not in the diff."}]}}}

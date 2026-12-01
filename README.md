@@ -137,9 +137,13 @@ vteam/
 │   │   ├── agent.json
 │   │   ├── AGENT.md                # Coder prompt/personality
 │   │   └── MEMORY.md
-│   └── test-writer/
-│       ├── agent.json
-│       ├── AGENT.md                # Test writer prompt/personality
+│   ├── test-writer/
+│   │   ├── agent.json
+│   │   ├── AGENT.md                # Test writer prompt/personality
+│   │   └── MEMORY.md
+│   └── reviewer/
+│       ├── agent.json              # Set reviewFilter.authors to your teammates
+│       ├── AGENT.md                # Reviewer prompt/personality
 │       └── MEMORY.md
 ```
 
@@ -234,6 +238,17 @@ The next coder run sees the task's `pr-url` metadata and works on the existing P
 - Changes are pushed to the PR branch, no new PR is opened, and the task goes back to `done`.
 - Claude returns a reply for each thread it addressed. After the push, vteam posts each reply in its thread, marked `🤖 **vteam coder:**` and ending with `Fixed in <sha>`. Threads Claude skipped get no reply, and nothing is posted if no commit was pushed. Set `"resolveThreads": true` in the agent's `agent.json` to also resolve the threads it replied to. The run's aven note records how many replies were posted.
 
+### `vteam run reviewer`
+
+Reviews a teammate's open pull request and posts the review. It never pushes. Per run:
+
+1. Lists the open PRs (`gh pr list` / the GitLab merge requests API) and keeps the ones the agent's `reviewFilter` accepts: authors in `authors` (GitHub logins or GitLab usernames, case-insensitive; empty or missing means anyone), no drafts unless `drafts: true`, none labelled with one of `skipLabels`, and no PRs from forks. Oldest first.
+2. Skips every PR whose current head commit it already reviewed, and takes the first one left. A posted review ends with a hidden marker, `<!-- vteam-review agent=<agent> sha=<head> -->`, and vteam reads earlier reviews (GitHub) or notes (GitLab) to find it. GitHub or GitLab is the record: no state is kept anywhere else, so it works from any machine. A new push to the PR makes it reviewable again.
+3. Checks the PR branch out read-only and gives Claude the PR's title, author, description, unresolved review threads, its diff as the platform shows it (when the diff is over 100 KB, the changed files only, and Claude reads the diff with git), and the line ranges each file can take a comment on. On a re-review, the prompt names the commit it reviewed last time so Claude focuses on what changed since.
+4. Posts Claude's review as one comment-only review: never an approval or a change request. Each inline comment goes on its line of the diff, marked `🤖 **vteam reviewer:**`. A comment on a line outside the diff moves to the nearest diff line of its file and starts with `**Line N:**`; only a comment on a file the PR does not touch goes into the review's top-level comment, because neither platform can comment there. There is no summary: the top-level comment is one line (`reviewed <sha>: N comments`) plus a hidden marker that records the review. An interactive session's submit is rejected until every comment sits on a commentable line, with the valid ranges in the error. On GitHub, if the API rejects the review's inline comments, vteam posts it again with every comment in the top-level comment. On GitLab the top-level comment is a note and each inline comment its own diff discussion. If GitLab rejects any of them, vteam posts those in a separate comment.
+
+A blocked or failed run posts nothing, so the PR is picked again next run. The reviewer creates no tasks, so the merge ensurer and the Overview's pipeline stats never see the PRs it reviews.
+
 ### `vteam ensure-merge`
 
 A coder task is `done` once its PR is open, but the PR still has to get through review. An agent that opens a PR without a task (like the test writer) gets a `done` task recording the PR, so every vteam PR is tracked. The merge ensurer checks every `done` task that has `pr-url` metadata and no `merged=true` metadata. It does not run Claude:
@@ -254,7 +269,7 @@ Shows what is happening now and what will happen next. It reads local state and 
 
 - **Running** — each agent run (and the merge ensurer) whose lock is held by a live process: pid, elapsed time, the task it claimed, and its worktree.
 - **Scheduler** — whether the scheduler is running, and each enabled cron with its next fire time.
-- **Up next** — for each `input: "task"` agent, the task it would pick if it ran now (same routing, retry limit, and ordering as `vteam run`), marked `(PR follow-up)` when it would continue an existing PR. `input: "pr"` agents show the PR label they watch.
+- **Up next** — for each `input: "task"` agent, the task it would pick if it ran now (same routing, retry limit, and ordering as `vteam run`), marked `(PR follow-up)` when it would continue an existing PR. `input: "pr"` agents show the PR label they watch, and `input: "review"` agents the authors whose PRs they review.
 - **Awaiting merge** — `done` tasks whose PR has not been recorded as merged.
 - **Waiting on you** — what needs a human. First what's broken: agents whose `agent.json` fails to load, `todo` tasks no agent's `taskFilter` matches, `todo` tasks at `maxRetries`, `active` tasks whose claiming process on this machine is dead or that have no vteam claim, and worktrees no running agent is using. Then the 5 oldest tasks to triage (in `inbox`) and PRs to review (open, not yet merged), each with how long it has waited, flagged `!` after a day.
 
@@ -397,8 +412,9 @@ Validation is strict: unknown keys are rejected everywhere, including inside `me
 | `worktree`        | `false`    | Run in an isolated git worktree; push branch on commit                                                           |
 | `readOnly`        | `false`    | Run in a worktree but skip commit/push/PR (requires `worktree: true`, incompatible with `autoPR`). Agent runs freely — `readOnly` only prevents the orchestrator from committing/pushing afterward. |
 | `output`          | —          | `"task"` to produce findings that the orchestrator creates as aven tasks (incompatible with `autoPR` and `readOnly`). When omitted, the agent uses generic content output. All agents share a unified output schema — `output` controls only the `content` field type. |
-| `input`           | —          | `"task"` to pick from the aven `todo` queue; `"pr"` to respond to PR review comments (requires `worktree: true`)         |
+| `input`           | —          | `"task"` to pick from the aven `todo` queue; `"pr"` to respond to PR review comments (requires `worktree: true`); `"review"` to review other people's open PRs and post the review (requires `worktree: true` and `readOnly: true`, see [`vteam run reviewer`](#vteam-run-reviewer)) |
 | `taskFilter`      | —          | Requires `input: "task"`. Map of aven metadata key → value, list of values, or `null` (key missing). Picks only matching tasks. See [Routing tasks to agents](#routing-tasks-to-agents). |
+| `reviewFilter`    | —          | Requires `input: "review"`. Which PRs to review: `authors` (logins or usernames; empty or missing = anyone), `drafts` (default `false`), `skipLabels` (PRs with any of these labels are skipped). |
 | `prTriggerLabel`  | —          | Label signalling "this PR needs work" (e.g. `vteam:changes-requested`); the orchestrator discovers PRs by this label and removes it after the agent pushes |
 | `autoPR`          | `false`    | Create a pull request after pushing                                                                              |
 | `prCreateLabels`  | —          | Labels applied to created PRs (auto-created if they don't exist)                                                 |
@@ -410,7 +426,7 @@ Validation is strict: unknown keys are rejected everywhere, including inside `me
 
 ### Desktop notifications
 
-On macOS, vteam shows a notification when an agent creates tasks from its findings, opens a PR, or finishes a task on an existing PR. They're on by default; set `"notifications": false` in `vteam.config.json` to turn them off. Other platforms skip it. For other channels such as Slack, use an [on-finish hook](#on-finish-hooks-on_finishmd).
+On macOS, vteam shows a notification when an agent creates tasks from its findings, opens a PR, finishes a task on an existing PR, or posts a review. They're on by default; set `"notifications": false` in `vteam.config.json` to turn them off. Other platforms skip it. For other channels such as Slack, use an [on-finish hook](#on-finish-hooks-on_finishmd).
 
 ### On-finish hooks (ON_FINISH.md)
 
@@ -568,7 +584,7 @@ Memory is opt-in — agents without a `MEMORY.md` skip it entirely, and a `memor
 
 ## Agents
 
-vteam ships with four default agents (improver, security-analyst, coder, test-writer). Their `agent.json` files come with default cron patterns, which run once you enable them (see [Running on a schedule](#running-on-a-schedule)): coder every 5 minutes (`*/5 * * * *`), improver on the hour (`0 * * * *`), security-analyst every 4 hours at quarter past (`15 */4 * * *`), and test-writer every 2 hours at half past (`30 */2 * * *`). The merge ensurer's default is every 15 minutes (`mergeEnsurer.cron`). Add custom agents by creating `vteam/agents/<name>/AGENT.md` (plus an optional `agent.json`) — no config changes needed.
+vteam ships with five default agents (improver, security-analyst, coder, test-writer, reviewer). Their `agent.json` files come with default cron patterns, which run once you enable them (see [Running on a schedule](#running-on-a-schedule)): coder every 5 minutes (`*/5 * * * *`), improver on the hour (`0 * * * *`), security-analyst every 4 hours at quarter past (`15 */4 * * *`), test-writer every 2 hours at half past (`30 */2 * * *`), and reviewer every 30 minutes (`*/30 * * * *`). The merge ensurer's default is every 15 minutes (`mergeEnsurer.cron`). Add custom agents by creating `vteam/agents/<name>/AGENT.md` (plus an optional `agent.json`) — no config changes needed.
 
 ### Improver
 
@@ -604,7 +620,17 @@ vteam ships with four default agents (improver, security-analyst, coder, test-wr
 - Does not commit or push — the orchestrator handles all git operations
 - Each PR it opens is recorded as a `done` task (`found-by: test-writer`), so the merge ensurer tracks it and the coder applies review feedback when it is reopened
 
-All agents return a unified JSON output (`AgentOutput`). The orchestrator validates it, creates aven tasks from `content` when type is `"task"`, commits from `commitMessage` when present, and passes `content` through to ON_FINISH hooks. All agents receive existing task titles in their prompt, giving them full context of past and present work.
+### Reviewer
+
+- Reviews one teammate's open PR per run (see [`vteam run reviewer`](#vteam-run-reviewer)) and posts a comment-only review; never pushes, approves, or requests changes
+- Set `reviewFilter.authors` in its `agent.json` to your teammates' logins (GitHub) or usernames (GitLab). With an empty list it reviews every open PR, including the ones vteam opened. Teammates can opt a PR out with the `no-bot-review` label
+- Reviews a PR again after new commits, focusing on what changed and not repeating its earlier comments
+- Works in phases: understands the change (and its ticket, if it has a tool to read your issue tracker), reads the changed files in full and their surroundings (one subagent per app on large diffs), runs the CI static checks that apply to the changed paths, then posts severity-tagged findings (🔴 blocking, 🟡 should fix, 🔵 consider) as inline comments only, with no summary
+- Tools: reading files, `git diff`/`log`/`show`/`blame`/`fetch`/`status`, subagents, and script runners for checks (`npm run`, `pnpm run`, `just`, `make`, `go vet`/`go test`). It never installs dependencies, so in a fresh checkout checks that need them are reported as not run. It cannot run `gh` or `glab`, so it cannot post anything itself. Running checks executes the PR's code on your machine
+- To give it ticket context, add your issue tracker's MCP read tool (e.g. a Jira "get issue" tool) to its `allowedTools`
+- Uses `opus` by default; its memory keeps team conventions and the kinds of comments the team pushed back on
+
+All agents return a unified JSON output (`AgentOutput`). The orchestrator validates it, creates aven tasks from `content` when type is `"task"`, posts it as a PR review when type is `"review"`, commits from `commitMessage` when present, and passes `content` through to ON_FINISH hooks. All agents except `input: "review"` ones receive existing task titles in their prompt, giving them full context of past and present work.
 
 ## Caveats and known limitations
 
@@ -636,6 +662,8 @@ vteam uses advisory file locking via atomic `mkdir` (POSIX guarantees this is at
 
 - **No budget caps**: There's no `--max-budget-usd` on agent runs. A single improver or coder invocation uses one Claude session with no spending limit. Monitor usage via your Anthropic dashboard.
 - **No rollback**: If the coder's changes break something, you close the PR. There's no automatic revert mechanism.
+- **Reviews post as you**: the reviewer posts through your `gh`/`glab` login, so teammates see the reviews under your name. Every review and inline comment is marked `🤖 vteam <agent>`.
+- **One reviewer run per head**: an interactive review session holds no lock on its PR, so a headless run of the same agent may review that PR before the session submits.
 - **Title-based dedup only**: Duplicate detection relies on Claude reading existing task titles in its prompt. Similar but differently-worded findings may slip through.
 - **One `aven show` per task**: `aven list --json` doesn't include metadata or descriptions, so building the task index runs `aven show --full --json` for every labelled task (8 at a time). Large projects make prompt building slower.
 - **Stuck `active` tasks**: If the vteam process is killed hard, the picked task stays `active` and won't be retried until `vteam clean` (on the same machine) or `aven edit <ref> --status todo` resets it.

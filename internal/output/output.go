@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 
@@ -222,17 +223,65 @@ func validateContent(root object, allowTasks bool) error {
 			return err
 		}
 		return validateTaskBody(v, "content.body")
+	case "review":
+		v, _, err := content.field("body", "content.body", true)
+		if err != nil {
+			return err
+		}
+		return validateReviewBody(v)
 	case "tasks":
 		if !allowTasks {
-			return errors.New(`content.type: expected "task" or "generic"`)
+			return errors.New(`content.type: expected "task", "review" or "generic"`)
 		}
 		return validateTaskList(content)
 	default:
 		if allowTasks {
-			return errors.New(`content.type: expected "task", "tasks" or "generic"`)
+			return errors.New(`content.type: expected "task", "tasks", "review" or "generic"`)
 		}
-		return errors.New(`content.type: expected "task" or "generic"`)
+		return errors.New(`content.type: expected "task", "review" or "generic"`)
 	}
+}
+
+func (o object) positiveInt(key, path string) error {
+	v, _, err := o.field(key, path, true)
+	if err != nil {
+		return err
+	}
+	n, isNum := v.(float64)
+	if !isNum || n != math.Trunc(n) || n < 1 {
+		return fmt.Errorf("%s: expected a line number (integer >= 1)", path)
+	}
+	return nil
+}
+
+func validateReviewBody(v any) error {
+	body, err := asObject(v, "content.body")
+	if err != nil {
+		return err
+	}
+	raw, _, err := body.field("comments", "content.body.comments", true)
+	if err != nil {
+		return err
+	}
+	items, isArr := raw.([]any)
+	if !isArr {
+		return errors.New("content.body.comments: expected array")
+	}
+	var errs []error
+	for i, item := range items {
+		path := fmt.Sprintf("content.body.comments[%d]", i)
+		comment, err := asObject(item, path)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs,
+			comment.str("path", path+".path", true, 1),
+			comment.positiveInt("line", path+".line"),
+			comment.str("body", path+".body", true, 1),
+		)
+	}
+	return errors.Join(errs...)
 }
 
 func validateCommitMessage(root object) error {

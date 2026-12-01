@@ -1,0 +1,172 @@
+package platform
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/leodnlv/vteam/internal/model"
+)
+
+func TestGitHubOpenPRs(t *testing.T) {
+	r := responder(map[string]string{"gh pr list": `[{"number":4,"title":"T","url":"u","author":{"login":"amy"},"body":"b",
+		"headRefName":"feat","headRefOid":"abc","baseRefName":"main","isDraft":true,"labels":[{"name":"wip"}],
+		"isCrossRepository":true,"createdAt":"2026-01-01T00:00:00Z"}]`})
+	prs, err := (&GitHub{Exec: r, Dir: "/r"}).OpenPRs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []model.OpenPR{{ReviewablePR: model.ReviewablePR{Number: 4, Title: "T", Branch: "feat", URL: "u"}, Author: "amy", Body: "b",
+		BaseBranch: "main", HeadSHA: "abc", Draft: true, Labels: []string{"wip"}, Fork: true, CreatedAt: "2026-01-01T00:00:00Z"}}
+	if diff := cmp.Diff(want, prs); diff != "" {
+		t.Error(diff)
+	}
+	if args := strings.Join(r.Args()[0], " "); !strings.Contains(args, "--state open") {
+		t.Errorf("args = %s", args)
+	}
+}
+
+func TestGitHubReviewBodiesReadsEveryPage(t *testing.T) {
+	r := responder(map[string]string{"gh api --paginate repos/{owner}/{repo}/pulls/4/reviews": `[{"body":"one"}][{"body":"two"}]`})
+	bodies, err := (&GitHub{Exec: r}).ReviewBodies(ctx, 4)
+	if err != nil || !cmp.Equal([]string{"one", "two"}, bodies) {
+		t.Errorf("bodies %v err %v", bodies, err)
+	}
+}
+
+func TestGitHubPRDiff(t *testing.T) {
+	r := responder(map[string]string{"gh pr diff 4 --color never": "diff --git a/x b/x\n"})
+	d, err := (&GitHub{Exec: r}).PRDiff(ctx, model.OpenPR{ReviewablePR: model.ReviewablePR{Number: 4}, HeadSHA: "abc"})
+	if err != nil || d.Patch != "diff --git a/x b/x\n" || d.Refs.Head != "abc" {
+		t.Errorf("diff %+v err %v", d, err)
+	}
+}
+
+func TestGitHubPostReview(t *testing.T) {
+	r := responder(nil)
+	review := model.CodeReview{Body: "sum", Comments: []model.InlineComment{{Path: "a.go", OldPath: "a.go", Line: 3, OldLine: 2, Body: "c"}}}
+	failed, err := (&GitHub{Exec: r}).PostReview(ctx, 4, model.DiffRefs{Head: "abc"}, review)
+	if err != nil || failed != nil {
+		t.Fatalf("failed %v err %v", failed, err)
+	}
+	call := r.Calls()[0]
+	if got := strings.Join(call.Args, " "); got != "api -X POST repos/{owner}/{repo}/pulls/4/reviews -H Content-Type: application/json --input -" {
+		t.Errorf("args = %s", got)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(call.Stdin), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"commit_id": "abc", "body": "sum", "event": "COMMENT",
+		"comments": []any{map[string]any{"path": "a.go", "line": float64(3), "side": "RIGHT", "body": "c"}}}
+	if diff := cmp.Diff(want, body); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestGitHubPostReviewFailure(t *testing.T) {
+	r := responder(nil, "gh api -X POST")
+	if _, err := (&GitHub{Exec: r}).PostReview(ctx, 4, model.DiffRefs{Head: "abc"}, model.CodeReview{Body: "x"}); err == nil {
+		t.Error("want error")
+	}
+}
+
+func TestGitLabOpenPRs(t *testing.T) {
+	r := responder(map[string]string{"glab api --paginate projects/:id/merge_requests?state=opened": `[
+		{"iid":7,"title":"T","web_url":"u","description":"d","author":{"username":"bob"},"source_branch":"feat",
+		 "target_branch":"main","sha":"abc","draft":false,"work_in_progress":true,"labels":["x"],
+		 "source_project_id":1,"target_project_id":1,"created_at":"2026-01-01T00:00:00Z"},
+		{"iid":8,"source_project_id":2,"target_project_id":1}]`})
+	prs, err := (&GitLab{Exec: r}).OpenPRs(ctx)
+	if err != nil || len(prs) != 2 {
+		t.Fatalf("prs %v err %v", prs, err)
+	}
+	want := model.OpenPR{ReviewablePR: model.ReviewablePR{Number: 7, Title: "T", Branch: "feat", URL: "u"}, Author: "bob", Body: "d",
+		BaseBranch: "main", HeadSHA: "abc", Draft: true, Labels: []string{"x"}, CreatedAt: "2026-01-01T00:00:00Z"}
+	if diff := cmp.Diff(want, prs[0]); diff != "" {
+		t.Error(diff)
+	}
+	if !prs[1].Fork {
+		t.Error("MR from another project should be a fork")
+	}
+}
+
+func TestGitLabReviewBodiesSkipsSystemNotes(t *testing.T) {
+	r := responder(map[string]string{"glab api --paginate projects/:id/merge_requests/7/notes": `[{"body":"added 1 commit","system":true},{"body":"review"}]`})
+	bodies, err := (&GitLab{Exec: r}).ReviewBodies(ctx, 7)
+	if err != nil || !cmp.Equal([]string{"review"}, bodies) {
+		t.Errorf("bodies %v err %v", bodies, err)
+	}
+	if args := strings.Join(r.Args()[0], " "); !strings.Contains(args, "sort=asc") {
+		t.Errorf("args = %s", args)
+	}
+}
+
+func TestGitLabPRDiffBuildsAUnifiedDiff(t *testing.T) {
+	r := responder(map[string]string{
+		"glab api projects/:id/merge_requests/7": `{"diff_refs":{"base_sha":"b","start_sha":"s","head_sha":"h"}}`,
+		"glab api --paginate projects/:id/merge_requests/7/diffs": `[
+			{"old_path":"a.go","new_path":"a.go","diff":"@@ -1 +1 @@\n-x\n+y"},
+			{"old_path":"n.go","new_path":"n.go","new_file":true,"diff":"@@ -0,0 +1 @@\n+z\n"},
+			{"old_path":"d.go","new_path":"d.go","deleted_file":true,"diff":"@@ -1 +0,0 @@\n-q\n"}]`,
+	})
+	d, err := (&GitLab{Exec: r}).PRDiff(ctx, model.OpenPR{ReviewablePR: model.ReviewablePR{Number: 7}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y\n" +
+		"diff --git a/n.go b/n.go\n--- /dev/null\n+++ b/n.go\n@@ -0,0 +1 @@\n+z\n" +
+		"diff --git a/d.go b/d.go\n--- a/d.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-q\n"
+	if diff := cmp.Diff(want, d.Patch); diff != "" {
+		t.Error(diff)
+	}
+	if d.Refs != (model.DiffRefs{Base: "b", Start: "s", Head: "h"}) {
+		t.Errorf("refs = %+v", d.Refs)
+	}
+}
+
+func TestGitLabPostReview(t *testing.T) {
+	r := responder(nil, "glab api -X POST projects/:id/merge_requests/7/discussions -H Content-Type: application/json --input - BAD")
+	refs := model.DiffRefs{Base: "b", Start: "s", Head: "h"}
+	review := model.CodeReview{Body: "sum", Comments: []model.InlineComment{
+		{Path: "a.go", OldPath: "a.go", Line: 3, OldLine: 2, Body: "context"},
+		{Path: "a.go", OldPath: "a.go", Line: 4, Body: "added"},
+	}}
+	failed, err := (&GitLab{Exec: r}).PostReview(ctx, 7, refs, review)
+	if err != nil || failed != nil {
+		t.Fatalf("failed %v err %v", failed, err)
+	}
+	calls := r.Calls()
+	if len(calls) != 3 || strings.Join(calls[0].Args, " ") != "api projects/:id/merge_requests/7/notes -f body=sum" {
+		t.Fatalf("calls = %v", r.Args())
+	}
+	var first, second map[string]any
+	_ = json.Unmarshal([]byte(calls[1].Stdin), &first)
+	_ = json.Unmarshal([]byte(calls[2].Stdin), &second)
+	want := map[string]any{"body": "context", "position": map[string]any{"position_type": "text", "base_sha": "b", "start_sha": "s",
+		"head_sha": "h", "old_path": "a.go", "new_path": "a.go", "new_line": float64(3), "old_line": float64(2)}}
+	if diff := cmp.Diff(want, first); diff != "" {
+		t.Error(diff)
+	}
+	if _, ok := second["position"].(map[string]any)["old_line"]; ok {
+		t.Errorf("added line has an old_line: %v", second)
+	}
+}
+
+func TestGitLabPostReviewReportsRejectedComments(t *testing.T) {
+	r := responder(nil, "glab api -X POST projects/:id/merge_requests/7/discussions")
+	review := model.CodeReview{Body: "sum", Comments: []model.InlineComment{{Path: "a.go", Line: 3, Body: "x"}, {Path: "a.go", Line: 4, Body: "y"}}}
+	failed, err := (&GitLab{Exec: r}).PostReview(ctx, 7, model.DiffRefs{}, review)
+	if err != nil || !cmp.Equal([]int{0, 1}, failed) {
+		t.Errorf("failed %v err %v", failed, err)
+	}
+}
+
+func TestGitLabPostReviewFailsWhenTheNoteFails(t *testing.T) {
+	r := responder(nil, "glab api projects/:id/merge_requests/7/notes")
+	review := model.CodeReview{Body: "sum", Comments: []model.InlineComment{{Path: "a.go", Line: 3, Body: "x"}}}
+	if _, err := (&GitLab{Exec: r}).PostReview(ctx, 7, model.DiffRefs{}, review); err == nil || len(r.Calls()) != 1 {
+		t.Errorf("err %v calls %v", err, r.Args())
+	}
+}

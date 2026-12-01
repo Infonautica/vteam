@@ -44,8 +44,10 @@ type Session struct {
 	Task     *model.Task              `json:"task,omitempty"`
 	Review   *model.PRReviewContext   `json:"review,omitempty"`
 	FollowUp *model.PRFollowUpContext `json:"followUp,omitempty"`
-	Focus    string                   `json:"focus,omitempty"`
-	LogPath  string                   `json:"logPath"`
+	// CodeReview is the pull request an input: review session reviews; submitting posts the review.
+	CodeReview *model.CodeReviewContext `json:"codeReview,omitempty"`
+	Focus      string                   `json:"focus,omitempty"`
+	LogPath    string                   `json:"logPath"`
 	// Scratch marks a worktree made only to host the session for an agent without worktree: true.
 	Scratch bool `json:"scratch,omitempty"`
 	// InUserSession means the window was opened in the user's own tmux session, so closing it never ends the

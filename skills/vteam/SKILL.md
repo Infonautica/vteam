@@ -111,10 +111,13 @@ All fields are optional.
   "cron": "0 */6 * * *",                     // default cron pattern (5 fields, no L or #); does not schedule until enabled
   "worktree": true,                          // run in an isolated git worktree
   "readOnly": true,                          // worktree but no commit/push/PR (requires worktree: true)
-  "input": "task",                           // "task" (pick from the aven todo queue) or "pr" (respond to PR reviews)
+  "input": "task",                           // "task" (pick from the aven todo queue), "pr" (respond to PR reviews), or "review" (review others' PRs)
   "output": "task",                          // "task" to produce findings as aven tasks
   "taskFilter": {                            // requires input: "task" — aven metadata key → value | [values] | null (missing); keys AND, list values OR
     "found-by": ["improver", "security-analyst"]
+  },
+  "reviewFilter": {                          // requires input: "review" — which open PRs to review
+    "authors": ["amy"], "drafts": false, "skipLabels": ["no-bot-review"] // authors empty/omitted = anyone
   },
   "autoPR": true,                            // create a PR after pushing
   "prTriggerLabel": "vteam:changes-requested", // label to discover PRs needing work
@@ -138,6 +141,8 @@ This lists every field, not a valid combination. The comments are illustrative �
 - The cross-field rules below are checked only by vteam at load time, not by `agent.schema.json`:
 
 - `input: "pr"` requires `worktree: true`
+- `input: "review"` requires `worktree: true` and `readOnly: true`
+- `reviewFilter` requires `input: "review"`
 - `readOnly: true` requires `worktree: true`
 - `readOnly: true` is incompatible with `autoPR: true`
 - `resolveThreads: true` requires `input: "task"` and `worktree: true`
@@ -152,6 +157,7 @@ This lists every field, not a valid combination. The comments are illustrative �
 | Scanner / improver       | —        | —      | `task` | —      | Scans codebase, returns findings as tasks                     |
 | Implementer / coder      | `true`   | `task` | —      | `true` | Picks a task, fixes it, creates a PR                          |
 | PR responder             | `true`   | `pr`   | —      | —      | Responds to review comments on PRs                            |
+| Code reviewer            | `true`   | `review` | —    | —      | Reviews teammates' open PRs, vteam posts the review (`readOnly: true`) |
 | Read-only analyzer       | `true`   | —      | —      | —      | Reads code in a worktree, returns text (set `readOnly: true`) |
 | Generic reporter         | —        | —      | —      | —      | Returns freeform text output                                  |
 
@@ -162,9 +168,9 @@ Each agent is invoked as a `claude -p` subprocess. The orchestrator assembles a 
 1. **System prompt** — the AGENT.md content
 2. **Priority focus** — optional `--focus` text, injected first so Claude prioritizes it
 3. **Agent memory** — accumulated memory from previous runs (if MEMORY.md exists)
-4. **Existing tasks** — every non-deleted labelled task in the aven project, all statuses, as `- [status] severity | title` (for deduplication)
+4. **Existing tasks** — every non-deleted labelled task in the aven project, all statuses, as `- [status] severity | title` (for deduplication); left out for `input: "review"` agents
 5. **Task content** — if `input: "task"`, the specific task to implement, followed by a `## Task Notes` section with the task's aven notes (oldest first) when it has any
-6. **PR review comments** — if `input: "pr"`, the unresolved review threads
+6. **PR review comments** — if `input: "pr"`, the unresolved review threads; if `input: "review"`, `## Pull Request Under Review` (title, author, description, open threads, the diff, and on a re-review the head reviewed last time)
 7. **Output format instructions** — JSON schema the agent must return
 
 Claude returns structured JSON matching the unified `AgentOutput` schema:
@@ -173,7 +179,7 @@ Claude returns structured JSON matching the unified `AgentOutput` schema:
 {
   "status": "completed|partial|blocked|failed",
   "summary": "what you did",
-  "content": { "type": "task|generic", "body": "..." },
+  "content": { "type": "task|review|generic", "body": "..." },
   "filesChanged": ["path/to/file.ts"],
   "commitMessage": { "subject": "vteam: ...", "body": "..." },
   "blockerReason": "only if blocked/failed",
@@ -182,6 +188,8 @@ Claude returns structured JSON matching the unified `AgentOutput` schema:
   "threadReplies": [{ "thread": "T1", "body": "what changed" }]
 }
 ```
+
+Review agents return `content: { "type": "review", "body": { "comments": [{ "path": "a.go", "line": 42, "body": "..." }] } }` and are not offered `filesChanged`/`commitMessage`.
 
 `threadReplies` is only requested on PR follow-ups with open review threads (labelled `T1`, `T2`, … in the prompt). Claude replies only to threads it addressed.
 
@@ -196,6 +204,7 @@ The orchestrator then:
 - Returns the task to `todo` and increments `retry-count` metadata if the agent produced no changes
 - Returns the task to `todo` without incrementing on any other ending (crash, error, readOnly or non-worktree agent)
 - Appends an aven note to the task (`<agent>: <status>`, `summary`, `Blocker: …`, `PR: …`) whenever the agent returned output; a failed note write is non-fatal
+- For `input: "review"` agents: posts the review as one comment-only review (never approve/request changes). Inline comments go on their diff line (`🤖 **vteam <agent>:** …`; the prompt lists each file's commentable ranges); a comment off the diff moves to the nearest diff line of its file with `**Line N:**`, and only one on a file outside the PR goes into the review body; there is no summary, the body is one line (`reviewed <sha>: N comments`); interactive submits are rejected until every comment is on a commentable line; the body ends with a hidden marker `<!-- vteam-review agent=<agent> sha=<head> -->`, which is how later runs skip PRs already reviewed at their head (GitHub/GitLab is the only record). GitHub: one `POST /pulls/<n>/reviews`, retried with all comments in the body if rejected. GitLab: a note plus one diff discussion per comment; rejected ones are posted as a separate comment. Blocked/failed runs post nothing, so the PR is picked again. PR picking: open PRs filtered by `reviewFilter` (authors, drafts, skipLabels; forks skipped), oldest first
 - Passes `content` through to the ON_FINISH hook
 
 ## Task lifecycle
@@ -294,6 +303,7 @@ vteam run coder --focus "the issue about XYZ"
 | **security-analyst** | Scans for one security finding per run (dependencies, injection, data leaks, missing mechanisms) | Read-only plus `npm/pnpm/yarn audit`/`outdated`, `output: task`, no worktree, `cron: "15 */4 * * *"` |
 | **coder**            | Picks a task and implements a fix | `input: task`, `worktree: true`, `autoPR: true`, `taskFilter: { "found-by": ["improver", "security-analyst", "test-writer", null] }`, `cron: "*/5 * * * *"` |
 | **test-writer**      | Adds tests for untested code; each PR is recorded as a `done` task | `worktree: true`, `autoPR: true`, `cron: "30 */2 * * *"` |
+| **reviewer**         | Reviews teammates' open PRs and posts a comment-only review, once per head commit | `input: review`, `worktree: true`, `readOnly: true`, `model: opus`, phased review (ticket, full files, CI checks without installing deps, 🔴/🟡/🔵 findings, verdict + checks table), read/git/`Agent`/script-runner tools, `reviewFilter.authors` to fill in, `skipLabels: ["no-bot-review"]`, `cron: "*/30 * * * *"` |
 
 ## Creating a custom agent
 

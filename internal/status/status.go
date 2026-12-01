@@ -347,6 +347,12 @@ func describeNextPick(a *config.Agent, ready []model.Task, cfg *config.Config) s
 		}
 		return "any open PR with review feedback"
 	}
+	if a.Input == config.InputReview {
+		if a.ReviewFilter != nil && len(a.ReviewFilter.Authors) > 0 {
+			return "open PRs by " + strings.Join(a.ReviewFilter.Authors, ", ") + ", once per head commit"
+		}
+		return "any open PR, once per head commit"
+	}
 	task, ok := tasks.PickNext(ready, a.TaskFilter, cfg.Tasks.MaxRetries)
 	if !ok {
 		return ansi.Dim("nothing ready")

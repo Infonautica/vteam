@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -261,4 +262,137 @@ func (g *GitLab) CreatePR(ctx context.Context, req PRRequest) (string, error) {
 		return u, nil
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func (g *GitLab) OpenPRs(ctx context.Context) ([]model.OpenPR, error) {
+	out, err := g.glab(ctx, "api", "--paginate", "projects/:id/merge_requests?state=opened&per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	mrs, err := decodeList[struct {
+		IID         int    `json:"iid"`
+		Title       string `json:"title"`
+		WebURL      string `json:"web_url"`
+		Description string `json:"description"`
+		Author      struct {
+			Username string `json:"username"`
+		} `json:"author"`
+		SourceBranch    string   `json:"source_branch"`
+		TargetBranch    string   `json:"target_branch"`
+		SHA             string   `json:"sha"`
+		Draft           bool     `json:"draft"`
+		WorkInProgress  bool     `json:"work_in_progress"`
+		Labels          []string `json:"labels"`
+		SourceProjectID int      `json:"source_project_id"`
+		TargetProjectID int      `json:"target_project_id"`
+		CreatedAt       string   `json:"created_at"`
+	}](out, "glab merge requests")
+	if err != nil {
+		return nil, err
+	}
+	prs := make([]model.OpenPR, len(mrs))
+	for i, mr := range mrs {
+		prs[i] = model.OpenPR{
+			ReviewablePR: model.ReviewablePR{Number: mr.IID, Title: mr.Title, Branch: mr.SourceBranch, URL: mr.WebURL},
+			Author:       mr.Author.Username, Body: mr.Description, BaseBranch: mr.TargetBranch, HeadSHA: mr.SHA,
+			Draft: mr.Draft || mr.WorkInProgress, Labels: mr.Labels, Fork: mr.SourceProjectID != mr.TargetProjectID,
+			CreatedAt: mr.CreatedAt,
+		}
+	}
+	return prs, nil
+}
+
+func (g *GitLab) ReviewBodies(ctx context.Context, number int) ([]string, error) {
+	out, err := g.glab(ctx, "api", "--paginate", g.mrPath(number, "/notes?per_page=100&sort=asc&order_by=created_at"))
+	if err != nil {
+		return nil, err
+	}
+	notes, err := decodeList[glNote](out, "glab notes")
+	if err != nil {
+		return nil, err
+	}
+	var bodies []string
+	for _, n := range notes {
+		if !n.System {
+			bodies = append(bodies, n.Body)
+		}
+	}
+	return bodies, nil
+}
+
+func (g *GitLab) PRDiff(ctx context.Context, pr model.OpenPR) (model.PRDiff, error) {
+	out, err := g.glab(ctx, "api", g.mrPath(pr.Number, ""))
+	if err != nil {
+		return model.PRDiff{}, err
+	}
+	var mr struct {
+		DiffRefs struct {
+			BaseSHA  string `json:"base_sha"`
+			StartSHA string `json:"start_sha"`
+			HeadSHA  string `json:"head_sha"`
+		} `json:"diff_refs"`
+	}
+	if err := decode(out, "glab merge request", &mr); err != nil {
+		return model.PRDiff{}, err
+	}
+	out, err = g.glab(ctx, "api", "--paginate", g.mrPath(pr.Number, "/diffs?per_page=100"))
+	if err != nil {
+		return model.PRDiff{}, err
+	}
+	files, err := decodeList[struct {
+		OldPath     string `json:"old_path"`
+		NewPath     string `json:"new_path"`
+		Diff        string `json:"diff"`
+		NewFile     bool   `json:"new_file"`
+		DeletedFile bool   `json:"deleted_file"`
+	}](out, "glab merge request diffs")
+	if err != nil {
+		return model.PRDiff{}, err
+	}
+	var patch strings.Builder
+	for _, f := range files {
+		from, to := "a/"+f.OldPath, "b/"+f.NewPath
+		if f.NewFile {
+			from = "/dev/null"
+		}
+		if f.DeletedFile {
+			to = "/dev/null"
+		}
+		fmt.Fprintf(&patch, "diff --git a/%s b/%s\n--- %s\n+++ %s\n%s", f.OldPath, f.NewPath, from, to, f.Diff)
+		if f.Diff != "" && !strings.HasSuffix(f.Diff, "\n") {
+			patch.WriteString("\n")
+		}
+	}
+	refs := model.DiffRefs{Base: mr.DiffRefs.BaseSHA, Start: mr.DiffRefs.StartSHA, Head: mr.DiffRefs.HeadSHA}
+	if refs.Head == "" {
+		refs.Head = pr.HeadSHA
+	}
+	return model.PRDiff{Refs: refs, Patch: patch.String()}, nil
+}
+
+// PostReview posts the review text as a note, then each inline comment as its own diff discussion, because GitLab
+// has no single call for both.
+func (g *GitLab) PostReview(ctx context.Context, number int, refs model.DiffRefs, review model.CodeReview) ([]int, error) {
+	if _, err := g.glab(ctx, "api", g.mrPath(number, "/notes"), "-f", "body="+review.Body); err != nil {
+		return nil, err
+	}
+	var failed []int
+	for i, c := range review.Comments {
+		position := map[string]any{
+			"position_type": "text", "base_sha": refs.Base, "start_sha": refs.Start, "head_sha": refs.Head,
+			"old_path": c.OldPath, "new_path": c.Path, "new_line": c.Line,
+		}
+		if c.OldLine > 0 {
+			position["old_line"] = c.OldLine
+		}
+		payload, err := json.Marshal(map[string]any{"body": c.Body, "position": position})
+		if err == nil {
+			_, err = g.Exec.Run(ctx, execx.Cmd{Name: "glab", Dir: g.Dir, Stdin: string(payload), Args: []string{
+				"api", "-X", "POST", g.mrPath(number, "/discussions"), "-H", "Content-Type: application/json", "--input", "-"}})
+		}
+		if err != nil {
+			failed = append(failed, i)
+		}
+	}
+	return failed, nil
 }

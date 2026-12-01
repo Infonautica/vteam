@@ -9003,7 +9003,7 @@
     },
     "ok": false,
     "errors": [
-      "Invalid option: expected one of \"task\"|\"pr\""
+      "Invalid option: expected one of \"task\"|\"pr\"|\"review\""
     ]
   },
   {

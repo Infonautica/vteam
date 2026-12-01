@@ -17,7 +17,7 @@ import (
 //go:embed templates
 var templates embed.FS
 
-var DefaultAgents = []string{"improver", "security-analyst", "coder", "test-writer"}
+var DefaultAgents = []string{"improver", "security-analyst", "coder", "test-writer", "reviewer"}
 
 var ErrExists = errors.New("vteam/ directory already exists. Aborting")
 

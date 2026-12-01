@@ -70,6 +70,15 @@ func (c *checker) strings(path []string, v any) {
 	}
 }
 
+func (c *checker) nonEmptyStrings(path []string, v any) {
+	if !c.expect(path, v, "array") {
+		return
+	}
+	for i, item := range v.([]any) {
+		c.str(at(path, fmt.Sprint(i)), item, 1)
+	}
+}
+
 func (c *checker) enum(path []string, v any, options ...string) {
 	s, _ := v.(string)
 	for _, o := range options {

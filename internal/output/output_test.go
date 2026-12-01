@@ -334,7 +334,7 @@ func TestParseInteractiveTaskList(t *testing.T) {
 
 func TestParseRejectsTaskListOutsideInteractive(t *testing.T) {
 	const doc = `{"status":"completed","summary":"s","content":{"type":"tasks","body":[{"title":"A","severity":"high","description":"a","files":["a.go"]}]}}`
-	if _, err := Parse(doc); err == nil || !strings.Contains(err.Error(), `expected "task" or "generic"`) {
+	if _, err := Parse(doc); err == nil || !strings.Contains(err.Error(), `expected "task", "review" or "generic"`) {
 		t.Errorf("Parse error = %v", err)
 	}
 }
@@ -348,6 +348,39 @@ func TestParseInteractiveRejectsBadTaskLists(t *testing.T) {
 	for body, want := range cases {
 		doc := `{"status":"completed","summary":"s","content":{"type":"tasks",` + body + `}}`
 		if _, err := ParseInteractive(doc); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestParseReviewContent(t *testing.T) {
+	doc := `{"status":"completed","summary":"s","content":{"type":"review","body":{"summary":"Good.","comments":[{"path":"a.go","line":3,"body":"Nit."}]}}}`
+	out, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &model.ReviewContentBody{Comments: []model.ReviewLineComment{{Path: "a.go", Line: 3, Body: "Nit."}}}
+	if diff := cmp.Diff(want, out.Content.Review); diff != "" {
+		t.Error(diff)
+	}
+	if _, err := ParseInteractive(doc); err != nil {
+		t.Errorf("interactive: %v", err)
+	}
+}
+
+func TestParseRejectsBadReviews(t *testing.T) {
+	cases := map[string]string{
+		`{}`:              "content.body.comments: required",
+		`{"comments":{}}`: "content.body.comments: expected array",
+		`{"comments":[{"path":"a","line":0,"body":"b"}]}`:   "content.body.comments[0].line",
+		`{"comments":[{"path":"a","line":1.5,"body":"b"}]}`: "content.body.comments[0].line",
+		`{"comments":[{"path":"","line":1,"body":"b"}]}`:    "content.body.comments[0].path",
+		`{"comments":[{"path":"a","line":1,"body":""}]}`:    "content.body.comments[0].body",
+		`"text"`: "content.body: expected object",
+	}
+	for body, want := range cases {
+		doc := `{"status":"completed","summary":"s","content":{"type":"review","body":` + body + `}}`
+		if _, err := Parse(doc); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: error = %v, want %q", body, err, want)
 		}
 	}

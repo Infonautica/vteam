@@ -20,36 +20,52 @@ type Subagent struct {
 	DisallowedTools []string `json:"disallowedTools"`
 }
 
+// ReviewFilter picks the pull requests an input: review agent reviews. Empty Authors means every author.
+type ReviewFilter struct {
+	Authors    []string `json:"authors"`
+	Drafts     bool     `json:"drafts"`
+	SkipLabels []string `json:"skipLabels"`
+}
+
 type Agent struct {
 	Name            string
 	AgentMDPath     string
-	Model           string     `json:"model"`
-	Cron            string     `json:"cron"`
-	Worktree        bool       `json:"worktree"`
-	ReadOnly        bool       `json:"readOnly"`
-	Output          string     `json:"output"`
-	Input           string     `json:"input"`
-	TaskFilter      TaskFilter `json:"-"`
-	PRTriggerLabel  string     `json:"prTriggerLabel"`
-	AutoPR          bool       `json:"autoPR"`
-	PRCreateLabels  []string   `json:"prCreateLabels"`
-	ResolveThreads  bool       `json:"resolveThreads"`
-	AllowedTools    []string   `json:"allowedTools"`
-	DisallowedTools []string   `json:"disallowedTools"`
-	Memory          *Subagent  `json:"memory"`
-	OnFinish        *Subagent  `json:"onFinish"`
+	Model           string        `json:"model"`
+	Cron            string        `json:"cron"`
+	Worktree        bool          `json:"worktree"`
+	ReadOnly        bool          `json:"readOnly"`
+	Output          string        `json:"output"`
+	Input           string        `json:"input"`
+	TaskFilter      TaskFilter    `json:"-"`
+	ReviewFilter    *ReviewFilter `json:"reviewFilter"`
+	PRTriggerLabel  string        `json:"prTriggerLabel"`
+	AutoPR          bool          `json:"autoPR"`
+	PRCreateLabels  []string      `json:"prCreateLabels"`
+	ResolveThreads  bool          `json:"resolveThreads"`
+	AllowedTools    []string      `json:"allowedTools"`
+	DisallowedTools []string      `json:"disallowedTools"`
+	Memory          *Subagent     `json:"memory"`
+	OnFinish        *Subagent     `json:"onFinish"`
 }
 
 const (
 	OutputTask = "task"
 	InputTask  = "task"
 	InputPR    = "pr"
+	// InputReview reviews other people's open pull requests and posts the review; it never pushes.
+	InputReview = "review"
 )
 
 var subagentRules = []rule{
 	{key: "model", check: func(c *checker, p []string, v any) { c.str(p, v, 0) }},
 	{key: "allowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "disallowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
+}
+
+var reviewFilterRules = []rule{
+	{key: "authors", check: func(c *checker, p []string, v any) { c.nonEmptyStrings(p, v) }},
+	{key: "drafts", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
+	{key: "skipLabels", check: func(c *checker, p []string, v any) { c.nonEmptyStrings(p, v) }},
 }
 
 var agentRules = []rule{
@@ -59,8 +75,9 @@ var agentRules = []rule{
 	{key: "worktree", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "readOnly", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "output", check: func(c *checker, p []string, v any) { c.enum(p, v, OutputTask) }},
-	{key: "input", check: func(c *checker, p []string, v any) { c.enum(p, v, InputTask, InputPR) }},
+	{key: "input", check: func(c *checker, p []string, v any) { c.enum(p, v, InputTask, InputPR, InputReview) }},
 	{key: "taskFilter", check: checkTaskFilter},
+	{key: "reviewFilter", check: func(c *checker, p []string, v any) { c.object(p, v, true, reviewFilterRules) }},
 	{key: "prTriggerLabel", check: func(c *checker, p []string, v any) { c.str(p, v, 0) }},
 	{key: "autoPR", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "prCreateLabels", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
@@ -130,6 +147,12 @@ func (a *Agent) refinements() []string {
 	var errs []string
 	if a.Input == InputPR && !a.Worktree {
 		errs = append(errs, `input: "pr" requires worktree: true`)
+	}
+	if a.Input == InputReview && (!a.Worktree || !a.ReadOnly) {
+		errs = append(errs, `input: "review" requires worktree: true and readOnly: true`)
+	}
+	if a.ReviewFilter != nil && a.Input != InputReview {
+		errs = append(errs, `reviewFilter requires input: "review"`)
 	}
 	if a.ReadOnly && !a.Worktree {
 		errs = append(errs, "readOnly: true requires worktree: true")

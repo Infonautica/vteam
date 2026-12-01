@@ -134,7 +134,8 @@ func fakeClaude() {
 	emit(map[string]any{"type": "result", "result": strings.TrimSpace(string(reply)), "total_cost_usd": 0.01, "duration_ms": 1000, "num_turns": 2})
 }
 
-// fakeGH logs every call to $FAKE_DIR/gh.log and answers pr create and pr view from $FAKE_DIR/gh-*.
+// fakeGH logs every call to $FAKE_DIR/gh.log and answers pr create, view, list, and diff from $FAKE_DIR/gh-*. A
+// posted PR review is saved to $FAKE_DIR/gh-review-post.json and listed by later review lookups.
 func fakeGH() {
 	dir := os.Getenv("FAKE_DIR")
 	_ = os.MkdirAll(dir, 0o755)
@@ -157,6 +158,40 @@ func fakeGH() {
 	case "label create":
 		fmt.Fprintln(os.Stderr, "label already exists")
 		os.Exit(1)
+	case "pr list":
+		data, err := os.ReadFile(filepath.Join(dir, "gh-pr-list.json"))
+		if err != nil {
+			data = []byte("[]")
+		}
+		os.Stdout.Write(data)
+	case "pr diff":
+		data, _ := os.ReadFile(filepath.Join(dir, "gh-pr-diff"))
+		os.Stdout.Write(data)
+	}
+	if os.Args[1] == "api" {
+		fakeGHAPI(dir, strings.Join(os.Args[2:], " "))
+	}
+}
+
+func fakeGHAPI(dir, args string) {
+	posted := filepath.Join(dir, "gh-review-post.json")
+	switch {
+	case strings.HasPrefix(args, "graphql"):
+		fmt.Println(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`)
+	case strings.Contains(args, "-X POST") && strings.Contains(args, "/reviews"):
+		body, _ := io.ReadAll(os.Stdin)
+		_ = os.WriteFile(posted, body, 0o644)
+		fmt.Println("{}")
+	case strings.Contains(args, "/reviews"):
+		var review struct {
+			Body string `json:"body"`
+		}
+		reviews := []any{}
+		if data, err := os.ReadFile(posted); err == nil && json.Unmarshal(data, &review) == nil {
+			reviews = append(reviews, map[string]string{"body": review.Body})
+		}
+		data, _ := json.Marshal(reviews)
+		fmt.Println(string(data))
 	}
 }
 

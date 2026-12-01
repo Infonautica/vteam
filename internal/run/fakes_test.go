@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -228,6 +229,48 @@ type fakePlatform struct {
 	resolved  []string
 	posted    []string
 	unlabeled []string
+
+	openPRs     []model.OpenPR
+	bodies      map[int][]string
+	diff        model.PRDiff
+	reviewErrs  []error
+	rejectLines []int
+	reviews     []postedReview
+	bodyLookups []int
+}
+
+type postedReview struct {
+	Number int
+	Refs   model.DiffRefs
+	Review model.CodeReview
+}
+
+func (f *fakePlatform) OpenPRs(context.Context) ([]model.OpenPR, error) { return f.openPRs, nil }
+func (f *fakePlatform) ReviewBodies(_ context.Context, number int) ([]string, error) {
+	f.bodyLookups = append(f.bodyLookups, number)
+	return f.bodies[number], nil
+}
+func (f *fakePlatform) PRDiff(context.Context, model.OpenPR) (model.PRDiff, error) {
+	return f.diff, nil
+}
+
+// PostReview fails with the next queued error, and otherwise rejects inline comments on the lines in rejectLines.
+func (f *fakePlatform) PostReview(_ context.Context, number int, refs model.DiffRefs, review model.CodeReview) ([]int, error) {
+	if len(f.reviewErrs) > 0 {
+		err := f.reviewErrs[0]
+		f.reviewErrs = f.reviewErrs[1:]
+		if err != nil {
+			return nil, err
+		}
+	}
+	f.reviews = append(f.reviews, postedReview{number, refs, review})
+	var failed []int
+	for i, c := range review.Comments {
+		if slices.Contains(f.rejectLines, c.Line) {
+			failed = append(failed, i)
+		}
+	}
+	return failed, nil
 }
 
 func (f *fakePlatform) FindReviewablePR(context.Context, []string) (*model.ReviewablePR, error) {

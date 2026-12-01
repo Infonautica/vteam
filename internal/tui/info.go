@@ -150,6 +150,9 @@ func (m Model) agentInfo(a Agent) []string {
 	if len(c.TaskFilter) > 0 {
 		detail("filter", formatFilter(c.TaskFilter))
 	}
+	if c.ReviewFilter != nil {
+		detail("reviews", formatReviewFilter(c.ReviewFilter))
+	}
 	if len(c.AllowedTools) > 0 {
 		detailList("tools", c.AllowedTools)
 	} else {
@@ -212,6 +215,22 @@ func formatFilter(filter config.TaskFilter) string {
 			values = append(values, v)
 		}
 		parts = append(parts, styleMuted.Render(key+": ")+strings.Join(values, styleMuted.Render(" | ")))
+	}
+	return strings.Join(parts, styleMuted.Render("  ·  "))
+}
+
+// formatReviewFilter renders a reviewFilter as "authors: a | b  ·  drafts  ·  skip: x".
+func formatReviewFilter(f *config.ReviewFilter) string {
+	authors := styleMuted.Render("(anyone)")
+	if len(f.Authors) > 0 {
+		authors = strings.Join(f.Authors, styleMuted.Render(" | "))
+	}
+	parts := []string{styleMuted.Render("authors: ") + authors}
+	if f.Drafts {
+		parts = append(parts, "drafts")
+	}
+	if len(f.SkipLabels) > 0 {
+		parts = append(parts, styleMuted.Render("skip: ")+strings.Join(f.SkipLabels, styleMuted.Render(" | ")))
 	}
 	return strings.Join(parts, styleMuted.Render("  ·  "))
 }

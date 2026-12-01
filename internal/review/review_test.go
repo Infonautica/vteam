@@ -1,0 +1,178 @@
+package review
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/leodnlv/vteam/internal/config"
+	"github.com/leodnlv/vteam/internal/model"
+)
+
+const patch = `diff --git a/app.go b/app.go
+index 1111111..2222222 100644
+--- a/app.go
++++ b/app.go
+@@ -1,4 +1,4 @@
+ package app
+--- a removed line that looks like a header
++++ an added line that looks like a header
+ 
+ func A() {}
+@@ -20,2 +20,3 @@ func B() {
+ 	x := 1
++	y := 2
+ 	return
+\ No newline at end of file
+diff --git a/old.go b/renamed.go
+similarity index 90%
+rename from old.go
+rename to renamed.go
+--- a/old.go
++++ b/renamed.go
+@@ -5 +5 @@
+-a
++b
+diff --git a/gone.go b/gone.go
+deleted file mode 100644
+--- a/gone.go
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/new.go b/new.go
+new file mode 100644
+--- /dev/null
++++ b/new.go
+@@ -0,0 +1,2 @@
++package app
++
+`
+
+func TestParseDiff(t *testing.T) {
+	d := ParseDiff(patch)
+	if diff := cmp.Diff([]string{"app.go", "renamed.go", "new.go"}, d.Files()); diff != "" {
+		t.Error(diff)
+	}
+	cases := []struct {
+		path    string
+		line    int
+		ok      bool
+		oldPath string
+		oldLine int
+	}{
+		{"app.go", 1, true, "app.go", 1},
+		{"app.go", 2, true, "app.go", 0},
+		{"app.go", 3, true, "app.go", 3},
+		{"app.go", 4, true, "app.go", 4},
+		{"app.go", 5, false, "", 0},
+		{"app.go", 20, true, "app.go", 20},
+		{"app.go", 21, true, "app.go", 0},
+		{"app.go", 22, true, "app.go", 21},
+		{"./app.go", 21, true, "app.go", 0},
+		{"renamed.go", 5, true, "old.go", 0},
+		{"gone.go", 1, false, "", 0},
+		{"new.go", 2, true, "new.go", 0},
+		{"new.go", 3, false, "", 0},
+		{"missing.go", 1, false, "", 0},
+	}
+	for _, c := range cases {
+		got, ok := d.Anchor(model.ReviewLineComment{Path: c.path, Line: c.line, Body: "b"})
+		if ok != c.ok {
+			t.Errorf("%s:%d ok = %v, want %v", c.path, c.line, ok, c.ok)
+			continue
+		}
+		if ok && (got.OldPath != c.oldPath || got.OldLine != c.oldLine || got.Path != strings.TrimPrefix(c.path, "./")) {
+			t.Errorf("%s:%d = %+v", c.path, c.line, got)
+		}
+	}
+}
+
+func TestCandidates(t *testing.T) {
+	pr := func(n int, author, created string, mod func(*model.OpenPR)) model.OpenPR {
+		p := model.OpenPR{ReviewablePR: model.ReviewablePR{Number: n}, Author: author, CreatedAt: created}
+		if mod != nil {
+			mod(&p)
+		}
+		return p
+	}
+	prs := []model.OpenPR{
+		pr(1, "Amy", "2026-03-01", nil),
+		pr(2, "bob", "2026-01-01", nil),
+		pr(3, "amy", "2026-02-01", func(p *model.OpenPR) { p.Draft = true }),
+		pr(4, "amy", "2026-02-02", func(p *model.OpenPR) { p.Fork = true }),
+		pr(5, "amy", "2026-02-03", func(p *model.OpenPR) { p.Labels = []string{"No-Bot"} }),
+		pr(6, "carl", "2026-02-04", nil),
+	}
+	numbers := func(list []model.OpenPR) []int {
+		var out []int
+		for _, p := range list {
+			out = append(out, p.Number)
+		}
+		return out
+	}
+	if diff := cmp.Diff([]int{2, 5, 6, 1}, numbers(Candidates(prs, nil))); diff != "" {
+		t.Errorf("no filter: %s", diff)
+	}
+	f := &config.ReviewFilter{Authors: []string{"amy", "bob"}, Drafts: true, SkipLabels: []string{"no-bot"}}
+	if diff := cmp.Diff([]int{2, 3, 1}, numbers(Candidates(prs, f))); diff != "" {
+		t.Errorf("filter: %s", diff)
+	}
+}
+
+func TestMarkers(t *testing.T) {
+	bodies := []string{
+		"first\n\n" + Marker("reviewer", "AAA111"),
+		Marker("security", "bbb222"),
+		"no marker",
+		Body("reviewer", "ccc333", 0, nil),
+	}
+	if diff := cmp.Diff([]string{"aaa111", "ccc333"}, ReviewedSHAs(bodies, "reviewer")); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestBody(t *testing.T) {
+	got := Body("reviewer", "0123456789", 2, []model.ReviewLineComment{{Path: "a.go", Line: 3, Body: "Rename."}})
+	want := "🤖 **vteam reviewer** reviewed `0123456`: 3 comments\n\n**Comments on lines outside the diff**\n\n- `a.go:3`: Rename.\n\n" +
+		"<!-- vteam-review agent=reviewer sha=0123456789 -->"
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Error(diff)
+	}
+	if got := Body("reviewer", "0123456789", 0, nil); got != "🤖 **vteam reviewer** reviewed `0123456`: no comments\n\n<!-- vteam-review agent=reviewer sha=0123456789 -->" {
+		t.Errorf("empty review body = %q", got)
+	}
+}
+
+func TestPlace(t *testing.T) {
+	d := ParseDiff(patch)
+	cases := []struct {
+		path       string
+		line, want int
+		exact, ok  bool
+	}{
+		{"app.go", 21, 21, true, true},
+		{"app.go", 10, 4, false, true},
+		{"app.go", 12, 4, false, true},
+		{"app.go", 13, 20, false, true},
+		{"app.go", 99, 22, false, true},
+		{"renamed.go", 1, 5, false, true},
+		{"gone.go", 1, 0, false, false},
+		{"other.go", 1, 0, false, false},
+	}
+	for _, c := range cases {
+		got, exact, ok := d.Place(model.ReviewLineComment{Path: c.path, Line: c.line, Body: "b"})
+		if ok != c.ok || exact != c.exact || (ok && got.Line != c.want) {
+			t.Errorf("%s:%d = line %d exact %v ok %v, want %d %v %v", c.path, c.line, got.Line, exact, ok, c.want, c.exact, c.ok)
+		}
+	}
+	if got, _, _ := d.Place(model.ReviewLineComment{Path: "app.go", Line: 12}); got.OldLine != 4 {
+		t.Errorf("old line = %d, want 4", got.OldLine)
+	}
+}
+
+func TestRanges(t *testing.T) {
+	want := []FileRanges{{"app.go", "1-4, 20-22"}, {"renamed.go", "5"}, {"new.go", "1-2"}}
+	if diff := cmp.Diff(want, ParseDiff(patch).Ranges()); diff != "" {
+		t.Error(diff)
+	}
+}

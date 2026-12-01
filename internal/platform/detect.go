@@ -182,3 +182,35 @@ func (a *auto) CreatePR(ctx context.Context, req PRRequest) (string, error) {
 	}
 	return p.CreatePR(ctx, req)
 }
+
+func (a *auto) OpenPRs(ctx context.Context) ([]model.OpenPR, error) {
+	p, err := a.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.OpenPRs(ctx)
+}
+
+func (a *auto) ReviewBodies(ctx context.Context, number int) ([]string, error) {
+	p, err := a.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.ReviewBodies(ctx, number)
+}
+
+func (a *auto) PRDiff(ctx context.Context, pr model.OpenPR) (model.PRDiff, error) {
+	p, err := a.resolve(ctx)
+	if err != nil {
+		return model.PRDiff{}, err
+	}
+	return p.PRDiff(ctx, pr)
+}
+
+func (a *auto) PostReview(ctx context.Context, number int, refs model.DiffRefs, review model.CodeReview) ([]int, error) {
+	p, err := a.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.PostReview(ctx, number, refs, review)
+}

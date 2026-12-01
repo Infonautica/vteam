@@ -28,7 +28,9 @@ type Input struct {
 	Task     *model.Task
 	Review   *model.PRReviewContext
 	FollowUp *model.PRFollowUpContext
-	Focus    string
+	// CodeReview is the pull request an input: review agent reviews.
+	CodeReview *model.CodeReviewContext
+	Focus      string
 	// MemoryFacts are the agent's durable facts (facts.md); MemoryLog is its curated rolling log (store.md).
 	MemoryFacts string
 	MemoryLog   string
@@ -57,7 +59,8 @@ func Build(in Input) (Parts, error) {
 	if in.MemoryFacts != "" || in.MemoryLog != "" {
 		sections = append(sections, memorySection(in.MemoryFacts, in.MemoryLog))
 	}
-	if len(in.Existing) > 0 {
+	reviewing := in.Agent.Input == config.InputReview
+	if len(in.Existing) > 0 && !reviewing {
 		lines := make([]string, len(in.Existing))
 		for i, t := range in.Existing {
 			lines[i] = fmt.Sprintf("- [%s] %s | %s", t.Status, t.Severity, t.Title)
@@ -75,15 +78,23 @@ func Build(in Input) (Parts, error) {
 		sections = append(sections, followUpSection(*in.FollowUp))
 	case in.Review != nil:
 		sections = append(sections, reviewSection(*in.Review))
+	case in.CodeReview != nil:
+		sections = append(sections, codeReviewSection(*in.CodeReview))
 	}
 	replyable := in.FollowUp != nil && len(in.FollowUp.Threads) > 0
-	if in.SubmitCommand != "" {
+	switch {
+	case reviewing && in.SubmitCommand != "":
+		sections = append(sections, interactiveReviewOutputInstruction(in.Agent, in.SubmitCommand))
+	case reviewing:
+		sections = append(sections, reviewOutputInstruction(in.Agent))
+	case in.SubmitCommand != "":
 		sections = append(sections, interactiveOutputInstruction(in.Agent, replyable, in.SubmitCommand))
-	} else {
+	default:
 		sections = append(sections, outputInstruction(in.Agent, replyable))
 	}
 	schema := output.Schema(output.SchemaOptions{
-		TaskContent: in.Agent.Output == config.OutputTask, Memory: in.Agent.Memory != nil, ThreadReplies: replyable,
+		TaskContent: in.Agent.Output == config.OutputTask, ReviewContent: reviewing, Memory: in.Agent.Memory != nil,
+		ThreadReplies: replyable,
 	})
 	return Parts{SystemPrompt: system, UserPrompt: strings.Join(sections, "\n\n"), OutputSchema: schema}, nil
 }
@@ -137,6 +148,8 @@ func OnFinish(cfg *config.Subagent, o model.RunOutcome) (Parts, error) {
 			body = indentJSON(c.Task)
 		case model.ContentTasks:
 			body = indentJSON(c.Tasks)
+		case model.ContentReview:
+			body = indentJSON(c.Review)
 		}
 		sections = append(sections, "## Content\n\n"+body)
 	}

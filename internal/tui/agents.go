@@ -272,6 +272,9 @@ func (m Model) agentDetails(a Agent) []string {
 		if len(c.TaskFilter) > 0 {
 			field("filter", formatFilter(c.TaskFilter))
 		}
+		if c.ReviewFilter != nil {
+			field("reviews", formatReviewFilter(c.ReviewFilter))
+		}
 		if len(c.AllowedTools) > 0 {
 			field("tools", strings.Join(c.AllowedTools, ", "))
 		} else {

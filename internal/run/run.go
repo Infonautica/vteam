@@ -162,6 +162,9 @@ type runner struct {
 	settled    bool
 	review     *model.PRReviewContext
 	followUp   *model.PRFollowUpContext
+	codeReview *model.CodeReviewContext
+	// reviewDir holds a review's worktree, so removing the worktree leaves it empty to delete.
+	reviewDir  string
 	worktree   *git.Session
 	extraNotes []string
 	prURL      string
@@ -213,11 +216,15 @@ func (r *runner) taskRef() *model.TaskRef {
 }
 
 func (r *runner) reviewedPR() *model.ReviewablePR {
-	if r.review == nil {
-		return nil
+	switch {
+	case r.review != nil:
+		pr := r.review.PR
+		return &pr
+	case r.codeReview != nil:
+		pr := r.codeReview.PR.ReviewablePR
+		return &pr
 	}
-	pr := r.review.PR
-	return &pr
+	return nil
 }
 
 func (r *runner) branch() string {
@@ -354,6 +361,13 @@ func (r *runner) pickWork() (done bool, err error) {
 			suffix = fmt.Sprintf(" (%d comments)", len(comments))
 		}
 		r.Log.Step(fmt.Sprintf("picked PR #%d: %s%s", pr.Number, pr.Title, suffix))
+
+	case config.InputReview:
+		cr, err := r.pickPRToReview()
+		if err != nil || cr == nil {
+			return true, err
+		}
+		r.codeReview = cr
 	}
 	return false, nil
 }
@@ -424,6 +438,11 @@ func (r *runner) prepareWorktree() error {
 	case r.followUp != nil:
 		r.Log.Step("checking out PR branch " + r.followUp.PR.Branch)
 		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.followUp.PR.Branch, statedir.WorktreesDir(r.State))
+	case r.codeReview != nil:
+		// A directory of its own, because a coder follow-up may have this branch checked out at the shared path.
+		r.Log.Step("checking out PR branch " + r.codeReview.PR.Branch)
+		r.reviewDir = filepath.Join(statedir.WorktreesDir(r.State), "review-"+r.runID)
+		session, err = r.Git.CheckoutWorktree(r.ctx, r.Cwd, r.codeReview.PR.Branch, r.reviewDir)
 	default:
 		slug := r.agent.Name + "-" + r.runID
 		if r.task != nil {
@@ -484,7 +503,7 @@ func (r *runner) runAgent(dir string) (model.AgentOutput, error) {
 	}
 	facts, recent := r.readMemory()
 	parts, err := prompt.Build(prompt.Input{
-		Agent: r.agent, Existing: idx.All, Task: r.task, Review: r.review, FollowUp: r.followUp,
+		Agent: r.agent, Existing: idx.All, Task: r.task, Review: r.review, FollowUp: r.followUp, CodeReview: r.codeReview,
 		Focus: r.focus, MemoryFacts: facts, MemoryLog: recent,
 	})
 	if err != nil {
@@ -596,6 +615,10 @@ func (r *runner) applyOutput(out model.AgentOutput) error {
 
 	r.sessionCommits = r.worktree != nil && len(unresolved) == 0 && r.committedInSession(out)
 	switch {
+	case r.codeReview != nil:
+		if err := r.postReview(out); err != nil {
+			return err
+		}
 	case r.worktree != nil && r.scratch && !r.agent.ReadOnly:
 		r.Log.Step("agent without a worktree, nothing committed")
 	case r.worktree != nil && r.agent.ReadOnly:
@@ -950,6 +973,7 @@ func (r *runner) finish(stopped bool) {
 			}
 		default:
 			r.Git.RemoveWorktree(r.ctx, r.Cwd, r.worktree.Path)
+			removeEmptyParents(r.worktree.Path, r.reviewDir)
 			r.Log.Step("worktree removed")
 		}
 	}

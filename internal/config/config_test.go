@@ -105,6 +105,35 @@ func TestAgentConfigSchema(t *testing.T) {
 	t.Run("rejects resolveThreads without input: task and worktree", func(t *testing.T) {
 		invalidAgent(t, obj{"input": "task", "resolveThreads": true}, "resolveThreads requires")
 	})
+	t.Run("accepts a review agent with a reviewFilter", func(t *testing.T) {
+		agent := validAgent(t, obj{"input": "review", "worktree": true, "readOnly": true,
+			"reviewFilter": obj{"authors": []any{"amy"}, "drafts": true, "skipLabels": []any{"no-bot"}}})
+		want := &ReviewFilter{Authors: []string{"amy"}, Drafts: true, SkipLabels: []string{"no-bot"}}
+		if diff := cmp.Diff(want, agent.ReviewFilter); diff != "" {
+			t.Error(diff)
+		}
+		validAgent(t, obj{"input": "review", "worktree": true, "readOnly": true})
+	})
+	t.Run("rejects a review agent that could push", func(t *testing.T) {
+		invalidAgent(t, obj{"input": "review", "worktree": true}, `input: "review" requires worktree: true and readOnly: true`)
+		invalidAgent(t, obj{"input": "review"}, `input: "review" requires worktree: true and readOnly: true`)
+	})
+	t.Run("rejects reviewFilter without input: review", func(t *testing.T) {
+		invalidAgent(t, obj{"input": "task", "reviewFilter": obj{}}, `reviewFilter requires input: "review"`)
+	})
+	t.Run("rejects empty authors and unknown reviewFilter keys", func(t *testing.T) {
+		base := obj{"input": "review", "worktree": true, "readOnly": true}
+		with := func(filter obj) obj {
+			doc := obj{"reviewFilter": filter}
+			for k, v := range base {
+				doc[k] = v
+			}
+			return doc
+		}
+		invalidAgent(t, with(obj{"authors": []any{""}}), "Too small")
+		invalidAgent(t, with(obj{"authors": "amy"}), "expected array")
+		invalidAgent(t, with(obj{"author": []any{"amy"}}), `Unrecognized key: "author"`)
+	})
 	t.Run("rejects non-string taskFilter values and empty lists", func(t *testing.T) {
 		invalidAgent(t, obj{"input": "task", "taskFilter": obj{"actor": 1}}, "Invalid input")
 		invalidAgent(t, obj{"input": "task", "taskFilter": obj{"actor": []any{}}}, "Too small")
@@ -459,6 +488,13 @@ func TestAgentSchemaMatchesValidator(t *testing.T) {
 		t.Errorf("agent.json keys (-validator +schema):\n%s", diff)
 	}
 	props := schema["properties"].(map[string]any)
+	filter := props["reviewFilter"].(map[string]any)
+	if filter["additionalProperties"] != false {
+		t.Error("reviewFilter must reject additional properties")
+	}
+	if diff := cmp.Diff(ruleKeys(reviewFilterRules), schemaKeys(t, filter)); diff != "" {
+		t.Errorf("reviewFilter keys (-validator +schema):\n%s", diff)
+	}
 	for _, section := range []string{"memory", "onFinish"} {
 		node := props[section].(map[string]any)
 		if node["additionalProperties"] != false {

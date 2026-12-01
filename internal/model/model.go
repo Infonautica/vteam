@@ -107,6 +107,58 @@ type PRReviewContext struct {
 	RepoSlug string          `json:"repoSlug"`
 }
 
+// OpenPR is an open pull request as listed for a code review agent.
+type OpenPR struct {
+	ReviewablePR
+	Author     string   `json:"author"`
+	Body       string   `json:"body,omitempty"`
+	BaseBranch string   `json:"baseBranch"`
+	HeadSHA    string   `json:"headSha"`
+	Draft      bool     `json:"draft,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+	// Fork means the head branch lives in another repository, so it cannot be checked out from origin.
+	Fork      bool   `json:"fork,omitempty"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// DiffRefs pins the versions a review comment is anchored to. GitLab needs all three; GitHub only Head.
+type DiffRefs struct {
+	Base  string `json:"base,omitempty"`
+	Start string `json:"start,omitempty"`
+	Head  string `json:"head"`
+}
+
+type PRDiff struct {
+	Refs  DiffRefs `json:"refs"`
+	Patch string   `json:"patch"`
+}
+
+// CodeReviewContext is the pull request a code review agent reviews.
+type CodeReviewContext struct {
+	PR   OpenPR   `json:"pr"`
+	Refs DiffRefs `json:"refs"`
+	// Patch is the PR's unified diff as the platform shows it; review comments can only sit on its lines.
+	Patch   string         `json:"patch"`
+	Threads []ReviewThread `json:"threads"`
+	// PreviousSHA is the head this agent reviewed last time, "" for a first review.
+	PreviousSHA string `json:"previousSha,omitempty"`
+}
+
+// InlineComment is a review comment anchored to a line of the diff. OldLine is set for unchanged lines, which
+// GitLab anchors on both sides.
+type InlineComment struct {
+	Path    string `json:"path"`
+	OldPath string `json:"oldPath"`
+	Line    int    `json:"line"`
+	OldLine int    `json:"oldLine,omitempty"`
+	Body    string `json:"body"`
+}
+
+type CodeReview struct {
+	Body     string          `json:"body"`
+	Comments []InlineComment `json:"comments"`
+}
+
 type PRState string
 
 const (
@@ -172,6 +224,16 @@ type TaskContentBody struct {
 	Files        []string `json:"files"`
 }
 
+type ReviewLineComment struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Body string `json:"body"`
+}
+
+type ReviewContentBody struct {
+	Comments []ReviewLineComment `json:"comments"`
+}
+
 type ContentType string
 
 const (
@@ -179,13 +241,16 @@ const (
 	ContentGeneric ContentType = "generic"
 	// ContentTasks is a list of findings. Only interactive runs are offered it.
 	ContentTasks ContentType = "tasks"
+	// ContentReview is a code review of a pull request, offered only to input: review agents.
+	ContentReview ContentType = "review"
 )
 
-// Content is the agent's primary deliverable: a task finding, a list of them, or a generic string.
+// Content is the agent's primary deliverable: a task finding, a list of them, a code review, or a generic string.
 type Content struct {
 	Type    ContentType
 	Task    *TaskContentBody
 	Tasks   []TaskContentBody
+	Review  *ReviewContentBody
 	Generic string
 }
 
@@ -212,6 +277,11 @@ func (c Content) MarshalJSON() ([]byte, error) {
 			Type ContentType       `json:"type"`
 			Body []TaskContentBody `json:"body"`
 		}{c.Type, c.Tasks})
+	case ContentReview:
+		return json.Marshal(struct {
+			Type ContentType        `json:"type"`
+			Body *ReviewContentBody `json:"body"`
+		}{c.Type, c.Review})
 	}
 	return json.Marshal(struct {
 		Type ContentType `json:"type"`
@@ -240,6 +310,12 @@ func (c *Content) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("content.body: %w", err)
 		}
 		*c = Content{Type: raw.Type, Tasks: body}
+	case ContentReview:
+		var body ReviewContentBody
+		if err := json.Unmarshal(raw.Body, &body); err != nil {
+			return fmt.Errorf("content.body: %w", err)
+		}
+		*c = Content{Type: raw.Type, Review: &body}
 	case ContentGeneric:
 		var body string
 		if err := json.Unmarshal(raw.Body, &body); err != nil {
@@ -247,7 +323,7 @@ func (c *Content) UnmarshalJSON(data []byte) error {
 		}
 		*c = Content{Type: raw.Type, Generic: body}
 	default:
-		return fmt.Errorf("content.type: expected \"task\", \"tasks\" or \"generic\", got %q", raw.Type)
+		return fmt.Errorf("content.type: expected \"task\", \"tasks\", \"review\" or \"generic\", got %q", raw.Type)
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ exec vteam run
 stdout '^  coder  \(worktree, input: task, autoPR\)$'
 stdout '^  improver  \(output: task\)$'
 stdout '^  security-analyst  \(output: task\)$'
+stdout '^  reviewer  \(worktree, readOnly, input: review\)$'
 ! stdout 'invalid config'
 
 # Crons are opt-in: the agent.json patterns are only defaults until enabled.

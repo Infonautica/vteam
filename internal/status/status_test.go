@@ -70,6 +70,7 @@ func TestRenderEverything(t *testing.T) {
 	agent(t, cwd, "coder", `{"input":"task","worktree":true,"taskFilter":{"found-by":["improver"]}}`)
 	agent(t, cwd, "fixer", `{"input":"pr","worktree":true,"prTriggerLabel":"vteam:fix"}`)
 	agent(t, cwd, "reviewer", `{"input":"pr","worktree":true}`)
+	agent(t, cwd, "teamrev", `{"input":"review","worktree":true,"readOnly":true,"reviewFilter":{"authors":["amy","bob"]}}`)
 	agent(t, cwd, "broken", `{"bogus":true}`)
 
 	pid := strconv.Itoa(os.Getpid())
@@ -110,6 +111,7 @@ func TestRenderEverything(t *testing.T) {
 		"  • coder     APP-2 [critical] Next up (PR follow-up)",
 		`  • fixer     open PRs labelled "vteam:fix"`,
 		"  • reviewer  any open PR with review feedback",
+		"  • teamrev   open PRs by amy, bob, once per head commit",
 		log.FormatSection("Awaiting merge (1)"),
 		"  • APP-5 Awaiting  https://github.com/o/r/pull/5",
 		log.FormatSection("Waiting on you"),
