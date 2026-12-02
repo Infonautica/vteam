@@ -2,13 +2,16 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/leodnlv/vteam/internal/config"
 	"github.com/leodnlv/vteam/internal/log"
 )
 
@@ -270,10 +273,10 @@ func (m Model) agentDetails(a Agent) []string {
 			flag(c.ResolveThreads, "resolveThreads"), flag(c.Memory != nil, "memory"), flag(c.OnFinish != nil, "onFinish"),
 		}, " "))
 		if len(c.TaskFilter) > 0 {
-			field("filter", formatFilter(c.TaskFilter))
+			lines = append(lines, detailGroup("filter", taskFilterEntries(c.TaskFilter))...)
 		}
 		if c.ReviewFilter != nil {
-			field("reviews", formatReviewFilter(c.ReviewFilter))
+			lines = append(lines, detailGroup("reviews", reviewFilterEntries(c.ReviewFilter))...)
 		}
 		if len(c.AllowedTools) > 0 {
 			field("tools", strings.Join(c.AllowedTools, ", "))
@@ -288,6 +291,76 @@ func (m Model) agentDetails(a Agent) []string {
 		lines = append(lines, styleFail.Render(firstLine(a.LoadError)))
 	}
 	return lines
+}
+
+type groupEntry struct {
+	key    string
+	values []string
+}
+
+const maxGroupKeyWidth = 12
+
+// detailGroup renders a nested setting as a header row with its entries indented under it,
+// one value per row, so nothing is joined inline and wrapped mid-separator.
+func detailGroup(label string, entries []groupEntry) []string {
+	keyWidth := 0
+	for _, e := range entries {
+		keyWidth = max(keyWidth, xansi.StringWidth(e.key))
+	}
+	keyWidth = min(keyWidth, maxGroupKeyWidth) + 1
+	const branchWidth = 2
+	valueWidth := sidebarWidth - 2 - branchWidth - keyWidth
+	lines := []string{styleMuted.Render(label)}
+	for i, e := range entries {
+		branch, trunk := "├ ", "│ "
+		if i == len(entries)-1 {
+			branch, trunk = "└ ", "  "
+		}
+		key := styleMuted.Render(log.PadEnd(log.Truncate(e.key, keyWidth-1), keyWidth))
+		blank := strings.Repeat(" ", keyWidth)
+		first := true
+		for _, value := range e.values {
+			for _, row := range strings.Split(xansi.Wrap(value, valueWidth, "-/"), "\n") {
+				if first {
+					lines = append(lines, styleRule.Render(branch)+key+row)
+					first = false
+					continue
+				}
+				lines = append(lines, styleRule.Render(trunk)+blank+row)
+			}
+		}
+	}
+	return lines
+}
+
+func taskFilterEntries(filter config.TaskFilter) []groupEntry {
+	entries := make([]groupEntry, 0, len(filter))
+	for _, key := range slices.Sorted(maps.Keys(filter)) {
+		values := make([]string, 0, len(filter[key]))
+		for _, v := range filter[key] {
+			if v == "" {
+				v = styleMuted.Render("(unset)")
+			}
+			values = append(values, v)
+		}
+		entries = append(entries, groupEntry{key, values})
+	}
+	return entries
+}
+
+func reviewFilterEntries(f *config.ReviewFilter) []groupEntry {
+	authors := f.Authors
+	if len(authors) == 0 {
+		authors = []string{styleMuted.Render("(anyone)")}
+	}
+	entries := []groupEntry{{"authors", authors}}
+	if f.Drafts {
+		entries = append(entries, groupEntry{"drafts", []string{styleOK.Render("yes")}})
+	}
+	if len(f.SkipLabels) > 0 {
+		entries = append(entries, groupEntry{"skip", f.SkipLabels})
+	}
+	return entries
 }
 
 func (m Model) renderLogPane(height int) []string {

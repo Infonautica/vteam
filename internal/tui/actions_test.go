@@ -403,12 +403,50 @@ func TestSidebarDetailsExplainCronAndShowConfig(t *testing.T) {
 		},
 	}
 	out := xansi.Strip(strings.Join(m.agentDetails(a), "\n"))
-	for _, want := range []string{"off (*/15 * * * *)", "every 15 minutes", "sonnet", "task", "generic", "worktree", "found-by: improver", "Read, Bash(git *)"} {
+	for _, want := range []string{"off (*/15 * * * *)", "every 15 minutes", "sonnet", "task", "generic", "worktree", "└ found-by improver", "Read, Bash(git *)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("details are missing %q:\n%s", want, out)
 		}
 	}
-	for _, row := range m.agentDetails(a) {
+	assertFitsSidebar(t, m.agentDetails(a))
+}
+
+func TestSidebarDetailsIndentNestedFilters(t *testing.T) {
+	m := actionsModel(t, &fakeActions{agents: testAgents()})
+	a := Agent{
+		Name: "reviewer",
+		Config: &config.Agent{
+			Input: "review", Worktree: true, ReadOnly: true,
+			TaskFilter: config.TaskFilter{"found-by": {"improver", "security-analyst", ""}},
+			ReviewFilter: &config.ReviewFilter{
+				Authors: []string{"leoniddanilov", "alice-smith"}, Drafts: true,
+				SkipLabels: []string{"no-bot-review", "wip"},
+			},
+		},
+	}
+	details := m.agentDetails(a)
+	out := xansi.Strip(strings.Join(details, "\n"))
+	want := strings.Join([]string{
+		"filter",
+		"└ found-by improver",
+		"           security-analyst",
+		"           (unset)",
+		"reviews",
+		"├ authors leoniddanilov",
+		"│         alice-smith",
+		"├ drafts  yes",
+		"└ skip    no-bot-review",
+		"          wip",
+	}, "\n")
+	if !strings.Contains(out, want) {
+		t.Errorf("details = \n%s\nwant them to contain\n%s", out, want)
+	}
+	assertFitsSidebar(t, details)
+}
+
+func assertFitsSidebar(t *testing.T, rows []string) {
+	t.Helper()
+	for _, row := range rows {
 		if w := xansi.StringWidth(row); w > sidebarWidth-2 {
 			t.Errorf("row %q is %d wide, sidebar fits %d", xansi.Strip(row), w, sidebarWidth-2)
 		}
