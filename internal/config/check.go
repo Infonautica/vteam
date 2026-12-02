@@ -115,6 +115,18 @@ func (c *checker) nonNegativeInt(path []string, v any) {
 	}
 }
 
+func (c *checker) positiveInt(path []string, v any) {
+	if !c.expect(path, v, "number") {
+		return
+	}
+	n := v.(float64)
+	if n != math.Trunc(n) {
+		c.add(path, "Invalid input: expected int, received number")
+	} else if n < 1 {
+		c.add(path, "Too small: expected number to be >=1")
+	}
+}
+
 type rule struct {
 	key   string
 	check func(c *checker, path []string, v any)

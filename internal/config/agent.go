@@ -18,6 +18,19 @@ type Subagent struct {
 	Model           string   `json:"model"`
 	AllowedTools    []string `json:"allowedTools"`
 	DisallowedTools []string `json:"disallowedTools"`
+	// MaxLines is the memory log's budget of non-blank lines; only the memory section accepts it.
+	MaxLines int `json:"maxLines"`
+}
+
+// DefaultMemoryMaxLines is the memory log's budget when agent.json's memory section sets no maxLines.
+const DefaultMemoryMaxLines = 40
+
+// LogBudget is the number of non-blank lines the memory log may reach before the curation agent compacts it.
+func (s *Subagent) LogBudget() int {
+	if s.MaxLines > 0 {
+		return s.MaxLines
+	}
+	return DefaultMemoryMaxLines
 }
 
 // ReviewFilter picks the pull requests an input: review agent reviews. Empty Authors means every author.
@@ -62,6 +75,9 @@ var subagentRules = []rule{
 	{key: "disallowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 }
 
+var memoryRules = append(append([]rule(nil), subagentRules...),
+	rule{key: "maxLines", check: func(c *checker, p []string, v any) { c.positiveInt(p, v) }})
+
 var reviewFilterRules = []rule{
 	{key: "authors", check: func(c *checker, p []string, v any) { c.nonEmptyStrings(p, v) }},
 	{key: "drafts", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
@@ -84,7 +100,7 @@ var agentRules = []rule{
 	{key: "resolveThreads", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "allowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "disallowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
-	{key: "memory", check: func(c *checker, p []string, v any) { c.object(p, v, true, subagentRules) }},
+	{key: "memory", check: func(c *checker, p []string, v any) { c.object(p, v, true, memoryRules) }},
 	{key: "onFinish", check: func(c *checker, p []string, v any) { c.object(p, v, true, subagentRules) }},
 }
 

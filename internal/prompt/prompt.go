@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/leodnlv/vteam/internal/config"
+	"github.com/leodnlv/vteam/internal/memory"
 	"github.com/leodnlv/vteam/internal/model"
 	"github.com/leodnlv/vteam/internal/output"
 )
@@ -17,7 +18,7 @@ import (
 type Parts struct {
 	SystemPrompt string `json:"systemPrompt"`
 	UserPrompt   string `json:"userPrompt"`
-	// OutputSchema is the JSON Schema for the agent's final answer; set only for agent runs, not hooks or curation.
+	// OutputSchema is the JSON Schema for the final answer; set for agent runs and memory curation, not hooks.
 	OutputSchema string `json:"-"`
 }
 
@@ -168,25 +169,26 @@ func indentJSON(v any) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-func MemoryCuration(cfg *config.Subagent, current, update, focus string) (Parts, error) {
+// MemoryCurationSchema is the curation agent's answer: the whole compacted log.
+const MemoryCurationSchema = `{"type":"object","properties":{"log":{"type":"string","minLength":1}},"required":["log"],"additionalProperties":false}`
+
+// MemoryCuration asks the curation agent to compact a log that passed its budget to about two thirds of it, so a few
+// runs fit before the next compaction.
+func MemoryCuration(cfg *config.Subagent, log string) (Parts, error) {
 	system, err := readPrompt(cfg.MDPath)
 	if err != nil {
 		return Parts{}, err
 	}
-	var sections []string
-	if focus != "" {
-		sections = append(sections, "## Run Context\n\nThe agent was invoked with this focus:\n\n"+focus)
-	}
-	if current != "" {
-		sections = append(sections, "## Current Memory\n\n"+current)
-	} else {
-		sections = append(sections, "## Current Memory\n\n(empty — this is the first memory entry)")
-	}
-	sections = append(sections,
-		"## New Update\n\n"+update,
-		"## Instructions\n\nReturn the complete replacement memory content. Merge the new update into the current memory according to your curation rules. Output ONLY the final memory content as plain text — no JSON, no fences.",
-	)
-	return Parts{SystemPrompt: system, UserPrompt: strings.Join(sections, "\n\n")}, nil
+	budget := cfg.LogBudget()
+	target := max(1, budget*2/3)
+	user := "## Memory Log\n\n" + log + "\n\n## Instructions\n\n" + fmt.Sprintf(
+		"This is your rolling memory log. vteam appends one entry per run at the end, under a \"### <date> · <status> · …\" "+
+			"heading, so the newest entries are last. The log has %d non-blank lines, over its budget of %d. Rewrite the "+
+			"whole log according to your curation rules in at most %d non-blank lines, so the next runs fit. Keep the "+
+			"dates, task titles, and pull request numbers or links of what you keep, and invent nothing. Return the new "+
+			"log as plain markdown in the \"log\" field.",
+		memory.Lines(log), budget, target)
+	return Parts{SystemPrompt: system, UserPrompt: user, OutputSchema: MemoryCurationSchema}, nil
 }
 
 // ThreadRef is the label Claude uses for the index-th review thread, so it never handles platform IDs.
@@ -249,7 +251,7 @@ func outputInstruction(agent *config.Agent, replyableThreads bool) string {
 
 const memoryFactsField = ",\n  \"memoryFacts\": [\"optional: one durable fact per entry\"]"
 
-const memoryFactsNote = "\n- \"memoryUpdate\" and \"memoryFacts\" are optional. \"memoryUpdate\" goes into a rolling log that is trimmed over time: put what you did in this run there. \"memoryFacts\" are kept until a human removes them: add only things that stay true across runs (a project convention, a finding that was rejected and why, a mechanism the project already has), one per entry, and none already listed under \"Durable Facts\"."
+const memoryFactsNote = "\n- \"memoryUpdate\" and \"memoryFacts\" are optional. \"memoryUpdate\" goes into a rolling log that is trimmed over time: put what you did in this run there. vteam heads it with the date, status, task, and pull request, so leave those out. \"memoryFacts\" are kept until a human removes them: add only things that stay true across runs (a project convention, a finding that was rejected and why, a mechanism the project already has), one per entry, and none already listed under \"Durable Facts\"."
 
 const taskListContentInstruction = `  "content": {
     "type": "tasks",

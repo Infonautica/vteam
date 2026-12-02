@@ -101,16 +101,18 @@ func TestOnFinishGolden(t *testing.T) {
 
 func TestMemoryCurationGolden(t *testing.T) {
 	var cases []struct {
-		Name, CurrentMemory, MemoryUpdate, Focus, MemoryMd string
-		Expected                                           Parts
+		Name, Log, MemoryMd string
+		MaxLines            int
+		Expected            Parts
 	}
 	golden.Load(t, "memory-prompt", &cases)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			got, err := MemoryCuration(&config.Subagent{MDPath: writeMD(t, "MEMORY.md", c.MemoryMd)}, c.CurrentMemory, c.MemoryUpdate, c.Focus)
+			got, err := MemoryCuration(&config.Subagent{MDPath: writeMD(t, "MEMORY.md", c.MemoryMd), MaxLines: c.MaxLines}, c.Log)
 			if err != nil {
 				t.Fatal(err)
 			}
+			c.Expected.OutputSchema = MemoryCurationSchema
 			if diff := cmp.Diff(c.Expected, got); diff != "" {
 				t.Errorf("(-want +got):\n%s", diff)
 			}
@@ -230,13 +232,10 @@ func TestOnFinishRendersTaskContentAsJSON(t *testing.T) {
 	}
 }
 
-func TestMemoryCurationPlacesRunContextFirst(t *testing.T) {
-	cfg := &config.Subagent{MDPath: writeMD(t, "MEMORY.md", "Curate.")}
-	p, _ := MemoryCuration(cfg, "old", "new", "auth")
-	requireOrder(t, p.UserPrompt, "## Run Context", "## Current Memory\n\nold", "## New Update\n\nnew", "## Instructions")
-	p, _ = MemoryCuration(cfg, "", "new", "")
-	if strings.Contains(p.UserPrompt, "## Run Context") || !strings.Contains(p.UserPrompt, "(empty — this is the first memory entry)") {
-		t.Errorf("prompt:\n%s", p.UserPrompt)
+func TestMemoryCurationSchemaIsValidJSON(t *testing.T) {
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(MemoryCurationSchema), &schema); err != nil {
+		t.Fatal(err)
 	}
 }
 

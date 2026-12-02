@@ -1,23 +1,22 @@
 [
   {
-    "name": "first entry",
-    "currentMemory": "",
-    "memoryUpdate": "Scanned src/.",
+    "name": "default budget",
+    "log": "- old\n\n### 2026-12-02 14:03 · completed\nScanned src/.",
+    "maxLines": 0,
     "memoryMd": "Keep it short.\n",
     "expected": {
       "systemPrompt": "Keep it short.",
-      "userPrompt": "## Current Memory\n\n(empty — this is the first memory entry)\n\n## New Update\n\nScanned src/.\n\n## Instructions\n\nReturn the complete replacement memory content. Merge the new update into the current memory according to your curation rules. Output ONLY the final memory content as plain text — no JSON, no fences."
+      "userPrompt": "## Memory Log\n\n- old\n\n### 2026-12-02 14:03 · completed\nScanned src/.\n\n## Instructions\n\nThis is your rolling memory log. vteam appends one entry per run at the end, under a \"### <date> · <status> · …\" heading, so the newest entries are last. The log has 3 non-blank lines, over its budget of 40. Rewrite the whole log according to your curation rules in at most 26 non-blank lines, so the next runs fit. Keep the dates, task titles, and pull request numbers or links of what you keep, and invent nothing. Return the new log as plain markdown in the \"log\" field."
     }
   },
   {
-    "name": "with focus",
-    "currentMemory": "- old",
-    "memoryUpdate": "- new",
-    "focus": "auth",
+    "name": "custom budget",
+    "log": "- a\n- b\n- c\n- d",
+    "maxLines": 3,
     "memoryMd": "Keep it short.\n",
     "expected": {
       "systemPrompt": "Keep it short.",
-      "userPrompt": "## Run Context\n\nThe agent was invoked with this focus:\n\nauth\n\n## Current Memory\n\n- old\n\n## New Update\n\n- new\n\n## Instructions\n\nReturn the complete replacement memory content. Merge the new update into the current memory according to your curation rules. Output ONLY the final memory content as plain text — no JSON, no fences."
+      "userPrompt": "## Memory Log\n\n- a\n- b\n- c\n- d\n\n## Instructions\n\nThis is your rolling memory log. vteam appends one entry per run at the end, under a \"### <date> · <status> · …\" heading, so the newest entries are last. The log has 4 non-blank lines, over its budget of 3. Rewrite the whole log according to your curation rules in at most 2 non-blank lines, so the next runs fit. Keep the dates, task titles, and pull request numbers or links of what you keep, and invent nothing. Return the new log as plain markdown in the \"log\" field."
     }
   }
 ]

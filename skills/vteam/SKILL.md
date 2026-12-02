@@ -125,7 +125,7 @@ All fields are optional.
   "resolveThreads": true,                    // PR follow-ups: resolve threads the agent replied to (requires input: "task" + worktree)
   "allowedTools": ["Read", "Grep"],          // Claude Code tools the agent may use; when set, also its whole built-in toolset (--tools)
   "disallowedTools": [],                     // Claude Code tools the agent may NOT use
-  "memory": { "model": "haiku" },            // curation agent: model, allowedTools, disallowedTools (requires MEMORY.md)
+  "memory": { "model": "haiku" },            // curation agent: model, allowedTools, disallowedTools, maxLines (requires MEMORY.md)
   "onFinish": { "model": "haiku", "allowedTools": ["mcp__slack__send_message"] } // hook: same keys (requires ON_FINISH.md)
 }
 ```
@@ -235,23 +235,24 @@ Tasks live in aven, scoped to `tasks.project` + `tasks.label`. Refs look like `A
 
 ### MEMORY.md — persistent memory across runs
 
-Place alongside AGENT.md; its content is the curation agent's system prompt and its existence enables memory. The curation agent's `model` / `allowedTools` / `disallowedTools` go in the `memory` section of `agent.json`. The orchestrator:
+Place alongside AGENT.md; its content is the curation agent's system prompt and its existence enables memory. The curation agent's `model` / `allowedTools` / `disallowedTools` and the log budget `maxLines` (default 40) go in the `memory` section of `agent.json`. The orchestrator:
 
 1. Injects the durable facts (`memory/<agent-name>/facts.md` in the project state directory) and the rolling log (`store.md`) into the agent's prompt before each run, as `### Durable Facts` and `### Recent Runs`
 2. Appends the agent's `memoryFacts` to `facts.md` (one `- ` line each, exact duplicates skipped). No LLM rewrites that file; humans prune it, and `vteam status` warns past 50 lines
-3. Spawns a curation agent that merges the agent's `memoryUpdate` into the log per the MEMORY.md rules (it never sees the facts), and writes the result to `store.md`
+3. Appends the agent's `memoryUpdate` to `store.md` under a heading it builds itself (date, status, task, reviewed PR and author, PR URL, tasks created, focus), so the agent should leave those out
+4. When the log has more non-blank lines than `maxLines`, spawns a curation agent that compacts it per the MEMORY.md rules (it never sees the facts) and returns `{ log }` through `--json-schema`. The old log is kept in `store.md.prev`; an empty compaction or one under a quarter of the earlier log is rejected and the appended log stays
 
 MEMORY.md only governs the log:
 
 ```markdown
 Keep a running list of areas scanned.
-Maximum 30 lines — drop oldest entries first.
+When compacting, drop the oldest entries first.
 ```
 
 What counts as a fact belongs in AGENT.md, e.g. a `## Memory` section: "Put rejected findings and false positives (with why) in `memoryFacts`; put the areas you scanned in `memoryUpdate`." 
 
 ```json
-{ "memory": { "model": "haiku" } }
+{ "memory": { "model": "haiku", "maxLines": 40 } }
 ```
 
 ### ON_FINISH.md — post-run hooks
@@ -318,7 +319,7 @@ No config changes needed — the orchestrator discovers agents by scanning the `
 
 `allowedTools` does two things: it pre-approves the listed tools (`--allowedTools`) and, when set, removes every other built-in tool (`--tools`, built from the names: `Bash(npm *)` → `Bash`). MCP tools (`mcp__*`) are not built-in, so they only need listing to be pre-approved; MCP servers from the user's Claude Code config stay available. A hook with `["mcp__slack__send_message"]` gets no built-in tools at all.
 
-Agent runs also get `--json-schema` with the `AgentOutput` schema for that agent, so the final answer is validated by Claude Code and read from `structured_output`.
+Agent runs also get `--json-schema` with the `AgentOutput` schema for that agent, so the final answer is validated by Claude Code and read from `structured_output`. Memory curation gets one too (`{ log }`).
 
 Common `allowedTools` presets:
 

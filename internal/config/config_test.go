@@ -495,12 +495,12 @@ func TestAgentSchemaMatchesValidator(t *testing.T) {
 	if diff := cmp.Diff(ruleKeys(reviewFilterRules), schemaKeys(t, filter)); diff != "" {
 		t.Errorf("reviewFilter keys (-validator +schema):\n%s", diff)
 	}
-	for _, section := range []string{"memory", "onFinish"} {
+	for section, rules := range map[string][]rule{"memory": memoryRules, "onFinish": subagentRules} {
 		node := props[section].(map[string]any)
 		if node["additionalProperties"] != false {
 			t.Errorf("%s must reject additional properties", section)
 		}
-		if diff := cmp.Diff(ruleKeys(subagentRules), schemaKeys(t, node)); diff != "" {
+		if diff := cmp.Diff(ruleKeys(rules), schemaKeys(t, node)); diff != "" {
 			t.Errorf("%s keys (-validator +schema):\n%s", section, diff)
 		}
 	}
@@ -523,6 +523,10 @@ func TestValidatorTypeErrors(t *testing.T) {
 		"tool not a string":        obj{"allowedTools": []any{1}},
 		"taskFilter not an object": obj{"input": "task", "taskFilter": []any{}},
 		"memory not an object":     obj{"memory": "haiku"},
+		"maxLines zero":            obj{"memory": obj{"maxLines": 0}},
+		"maxLines fractional":      obj{"memory": obj{"maxLines": 2.5}},
+		"maxLines not a number":    obj{"memory": obj{"maxLines": "40"}},
+		"maxLines in onFinish":     obj{"onFinish": obj{"maxLines": 40}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, issues := ParseAgentConfig(doc); len(issues) == 0 {
@@ -536,6 +540,19 @@ func TestValidatorTypeErrors(t *testing.T) {
 	}
 	if _, issues := ParseConfig("nope"); len(issues) == 0 {
 		t.Error("string config accepted")
+	}
+}
+
+func TestMemoryLogBudget(t *testing.T) {
+	if got := (&Subagent{}).LogBudget(); got != DefaultMemoryMaxLines {
+		t.Errorf("default budget = %d", got)
+	}
+	agent, issues := ParseAgentConfig(obj{"memory": obj{"maxLines": float64(25)}})
+	if len(issues) != 0 {
+		t.Fatalf("issues = %v", issues)
+	}
+	if got := agent.Memory.LogBudget(); got != 25 {
+		t.Errorf("budget = %d, want 25", got)
 	}
 }
 

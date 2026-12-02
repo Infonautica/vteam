@@ -88,7 +88,7 @@ Map the user's answers to `agent.json` fields (annotated here; the written file 
   "resolveThreads": true,                  // only with input: "task" + worktree: true — resolve PR threads it replied to on follow-ups
   "allowedTools": ["..."],                 // always set — least privilege; also the agent's entire built-in toolset (--tools), so list every built-in tool it needs
   "disallowedTools": ["..."],              // only if needed
-  "memory": { "model": "haiku" },          // only if MEMORY.md is created; may also set allowedTools / disallowedTools
+  "memory": { "model": "haiku" },          // only if MEMORY.md is created; may also set allowedTools / disallowedTools / maxLines (log budget, default 40)
   "onFinish": {                            // only if ON_FINISH.md is created
     "model": "haiku",
     "allowedTools": ["<tools needed for the hook action>"]
@@ -106,7 +106,7 @@ Map the user's answers to `agent.json` fields (annotated here; the written file 
 - `output: "task"` is incompatible with `readOnly: true`
 - `resolveThreads: true` requires `input: "task"` and `worktree: true`
 - `taskFilter` requires `input: "task"`; values are non-empty strings, `null`, or non-empty lists of those
-- Unknown keys are rejected, including inside `memory` / `onFinish` (which accept only `model`, `allowedTools`, `disallowedTools`)
+- Unknown keys are rejected, including inside `memory` / `onFinish` (which accept only `model`, `allowedTools`, `disallowedTools`, plus `maxLines` (a positive integer) in `memory`)
 - A `memory` / `onFinish` section requires the matching `MEMORY.md` / `ON_FINISH.md` file
 
 ## Step 4 — Generate the agent name
@@ -154,12 +154,12 @@ Plain markdown — no frontmatter. Put its model (default `haiku`) in the `memor
 ```markdown
 # <Agent Name> Memory Curation
 
-You maintain the rolling log of <brief description of the agent>. vteam keeps the agent's durable facts separately; this log only covers recent runs.
+You maintain the rolling log of <brief description of the agent>. vteam keeps the agent's durable facts separately; this log only covers recent runs. vteam appends an entry after each run and asks you to compact the log when it passes its line budget.
 
 ## Rules
 
 - <3-5 rules about what recent runs to remember and how to keep it concise>
-- Maximum 30 lines. When exceeding the limit, drop the oldest entries first.
+- When compacting, drop the oldest entries first.
 ```
 
 MEMORY.md governs only the rolling log (`memoryUpdate`). Durable facts (`memoryFacts`) are appended by vteam and never curated, so when memory is requested, also end AGENT.md with a `## Memory` section telling the agent what goes where:

@@ -421,7 +421,7 @@ Validation is strict: unknown keys are rejected everywhere, including inside `me
 | `resolveThreads`  | `false`    | Requires `input: "task"` and `worktree: true`. On a [PR follow-up](#following-up-on-review-comments), resolve each review thread the agent replied to |
 | `allowedTools`    | —          | Claude Code tools the agent may use (same syntax as `--allowedTools` CLI flag, e.g. `["Read", "Bash(git *)"]`). When set, the agent gets no other built-in tools; omit it for Claude Code's default set. MCP tools from your Claude Code config stay available. |
 | `disallowedTools` | —          | Claude Code tools the agent may NOT use (same syntax as `--disallowedTools` CLI flag)                            |
-| `memory`          | —          | Curation agent settings: `model`, `allowedTools`, `disallowedTools`. Requires `MEMORY.md`. See [Per-agent memory](#per-agent-memory-memorymd). |
+| `memory`          | —          | Curation agent settings: `model`, `allowedTools`, `disallowedTools`, and the log budget `maxLines`. Requires `MEMORY.md`. See [Per-agent memory](#per-agent-memory-memorymd). |
 | `onFinish`        | —          | Hook settings: `model`, `allowedTools`, `disallowedTools`. Requires `ON_FINISH.md`. See [On-finish hooks](#on-finish-hooks-on_finishmd). |
 
 ### Desktop notifications
@@ -554,11 +554,11 @@ Claude returns findings as structured JSON; the orchestrator creates the actual 
 Agents can maintain persistent memory across runs. Place a `MEMORY.md` file alongside `AGENT.md` to enable it. Memory has two parts:
 
 - **Durable facts** (`memory/<agent-name>/facts.md` in the state directory) — things that stay true across runs: project conventions, rejected findings and why, mechanisms the project already has. The agent returns new ones in `memoryFacts`, and vteam appends them as `- ` lines, skipping exact duplicates. No LLM ever rewrites this file, so a fact stays until you delete it. `vteam status` asks you to prune it once it passes 50 lines.
-- **Rolling log** (`memory/<agent-name>/store.md`) — what recent runs did. The agent returns `memoryUpdate`, and a curation agent merges it into the log following the rules in `MEMORY.md`:
+- **Rolling log** (`memory/<agent-name>/store.md`) — what recent runs did. The agent returns `memoryUpdate`, and vteam appends it under a heading with the date, status, task, and pull request. When the log passes its line budget, a curation agent compacts it following the rules in `MEMORY.md`:
 
 ```markdown
 Keep a running list of areas scanned and key patterns observed.
-Maximum 30 lines — drop oldest entries first.
+When compacting, drop the oldest entries first.
 ```
 
 Tell the agent what counts as a fact in its `AGENT.md`; the default agents end with a `## Memory` section that does this.
@@ -570,7 +570,8 @@ The curation agent's model and tools go in the `memory` section of `agent.json`,
 1. Before each run, the orchestrator injects the facts and the log into the prompt (`### Durable Facts`, `### Recent Runs`)
 2. The agent may include `memoryFacts` (a list of strings) and `memoryUpdate` (a string) in its structured JSON output
 3. After the run, the orchestrator appends the new facts to `facts.md`
-4. If there is a `memoryUpdate`, a small curation agent merges it into the log according to the MEMORY.md rules (it never sees the facts), and the orchestrator writes the result back to `store.md` (full replacement)
+4. If there is a `memoryUpdate`, the orchestrator appends it to `store.md` under a heading such as `### 2026-12-02 14:03 · completed · task "Fix login" · PR https://…`
+5. If the log now has more non-blank lines than `maxLines`, a small curation agent compacts it according to the MEMORY.md rules (it never sees the facts). vteam keeps the previous log in `store.md.prev`, and refuses a compaction that is empty or drops most of the log
 
 Memory files live in the project's [state directory](#where-vteam-keeps-its-state), not in the repository — they are local workflow state. The curation agent failure is non-fatal and does not affect the agent run's exit status.
 
@@ -579,6 +580,7 @@ Memory files live in the project's [state directory](#where-vteam-keeps-its-stat
 | `model`           | —       | Claude model override for the curation agent   |
 | `allowedTools`    | —       | Tools the curation agent may use               |
 | `disallowedTools` | —       | Tools the curation agent may NOT use           |
+| `maxLines`        | `40`    | Non-blank lines the log may reach before it is compacted |
 
 Memory is opt-in — agents without a `MEMORY.md` skip it entirely, and a `memory` section without `MEMORY.md` is a load error. `vteam init` scaffolds a default MEMORY.md for each built-in agent.
 

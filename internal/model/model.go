@@ -360,8 +360,10 @@ type TaskRef struct {
 }
 
 type RunOutcome struct {
-	Agent         string         `json:"agent"`
-	Status        string         `json:"status"`
+	Agent  string `json:"agent"`
+	Status string `json:"status"`
+	// AgentStatus is the status the agent reported in its output; empty when the run failed before it answered.
+	AgentStatus   OutputStatus   `json:"agentStatus,omitempty"`
 	StartedAt     string         `json:"startedAt"`
 	CompletedAt   string         `json:"completedAt"`
 	Error         string         `json:"error,omitempty"`

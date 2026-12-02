@@ -645,7 +645,7 @@ func (r *runner) applyOutput(out model.AgentOutput) error {
 	r.state.CompletedAt = completedAt
 	r.writeState()
 	r.outcome = &model.RunOutcome{
-		Agent: r.agent.Name, Status: "completed", StartedAt: r.startedAt, CompletedAt: completedAt,
+		Agent: r.agent.Name, Status: "completed", AgentStatus: out.Status, StartedAt: r.startedAt, CompletedAt: completedAt,
 		Focus: r.focus, Task: r.taskRef(), Branch: r.branch(), PRURL: r.prURL, ReviewedPR: r.reviewedPR(),
 		TasksCreated: r.state.TasksCreated, CommitMessage: r.state.CommitMessage, Content: out.Content,
 	}
@@ -1011,55 +1011,4 @@ func (r *runner) runOnFinishHook() {
 	if err != nil {
 		r.Log.Warn("on-finish hook failed: " + err.Error())
 	}
-}
-
-// recordMemory appends the run's durable facts to facts.md, then has the curation agent merge its memoryUpdate
-// into the rolling log. The curation agent never sees or rewrites the facts.
-func (r *runner) recordMemory() {
-	mem := r.agent.Memory
-	if mem == nil || (r.memUpdate == "" && len(r.memFacts) == 0) {
-		return
-	}
-	r.Log.Section(sectionTitle("Memory", mem.Model))
-	if len(r.memFacts) > 0 {
-		r.appendFacts()
-	}
-	if r.memUpdate != "" {
-		r.curateLog(mem)
-	}
-}
-
-func (r *runner) appendFacts() {
-	added, err := memory.AppendFacts(r.State, r.agent.Name, r.memFacts)
-	switch {
-	case err != nil:
-		r.Log.Warn("failed to record memory facts: " + err.Error())
-	case added == 0:
-		r.Log.Step("no new memory facts")
-	default:
-		r.Log.OK(fmt.Sprintf("%d memory fact(s) recorded", added))
-	}
-}
-
-func (r *runner) curateLog(mem *config.Subagent) {
-	parts, err := prompt.MemoryCuration(mem, memory.ReadLog(r.State, r.agent.Name), r.memUpdate, r.focus)
-	if err != nil {
-		r.Log.Warn("memory curation failed: " + err.Error())
-		return
-	}
-	res, err := r.Claude.Run(r.stopCtx, claude.Options{SystemPrompt: parts.SystemPrompt, UserPrompt: parts.UserPrompt, Dir: r.Cwd,
-		Model: mem.Model, AllowedTools: mem.AllowedTools, DisallowedTools: mem.DisallowedTools})
-	if err != nil {
-		r.Log.Warn("memory curation failed: " + err.Error())
-		return
-	}
-	if res.ExitCode != 0 || res.ResultText == "" {
-		r.Log.Warn("memory curation produced no output or failed")
-		return
-	}
-	if err := memory.WriteLog(r.State, r.agent.Name, res.ResultText); err != nil {
-		r.Log.Warn("memory curation failed: " + err.Error())
-		return
-	}
-	r.Log.OK("memory updated")
 }

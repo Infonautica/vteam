@@ -2,6 +2,7 @@ package memory
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -46,11 +47,75 @@ func TestLog(t *testing.T) {
 	if ReadLog(cwd, "coder") != "" || CountFacts(cwd, "coder") != 0 {
 		t.Error("missing files must read as empty")
 	}
-	if err := WriteLog(cwd, "coder", "\n  entry\n\n"); err != nil {
+	if err := ReplaceLog(cwd, "coder", "\n  entry\n\n"); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(LogPath(cwd, "coder"))
 	if string(data) != "entry\n" {
 		t.Errorf("log = %q", data)
+	}
+}
+
+func TestAppendLog(t *testing.T) {
+	state := t.TempDir()
+	got, err := AppendLog(state, "coder", "### first\n- a\n")
+	if err != nil || got != "### first\n- a" {
+		t.Fatalf("log = %q, err %v", got, err)
+	}
+	got, err = AppendLog(state, "coder", "### second\n- b")
+	if err != nil || got != "### first\n- a\n\n### second\n- b" {
+		t.Fatalf("log = %q, err %v", got, err)
+	}
+	if data, _ := os.ReadFile(LogPath(state, "coder")); string(data) != got+"\n" {
+		t.Errorf("store.md = %q", data)
+	}
+	if Lines(got) != 4 {
+		t.Errorf("lines = %d", Lines(got))
+	}
+}
+
+func TestReplaceLogKeepsThePreviousLog(t *testing.T) {
+	state := t.TempDir()
+	if err := ReplaceLog(state, "coder", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(PrevLogPath(state, "coder")); !os.IsNotExist(err) {
+		t.Errorf("store.md.prev written for an empty log: %v", err)
+	}
+	if err := ReplaceLog(state, "coder", "  second  "); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(PrevLogPath(state, "coder")); string(data) != "first\n" {
+		t.Errorf("store.md.prev = %q", data)
+	}
+	if ReadLog(state, "coder") != "second" {
+		t.Errorf("log = %q", ReadLog(state, "coder"))
+	}
+	entries, _ := os.ReadDir(Dir(state, "coder"))
+	if len(entries) != 2 {
+		t.Errorf("leftover temp files: %v", entries)
+	}
+}
+
+func TestCheckCompacted(t *testing.T) {
+	previous := strings.Repeat("- entry\n", 20)
+	for name, c := range map[string]struct {
+		compacted string
+		ok        bool
+	}{
+		"a real compaction":         {strings.Repeat("- entry\n", 8), true},
+		"empty":                     {"  \n", false},
+		"only the newest entry":     {"- entry", false},
+		"anything for an empty log": {"- entry", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prev := previous
+			if name == "anything for an empty log" {
+				prev = ""
+			}
+			if err := CheckCompacted(prev, c.compacted); (err == nil) != c.ok {
+				t.Errorf("err = %v, want ok %v", err, c.ok)
+			}
+		})
 	}
 }

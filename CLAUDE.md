@@ -23,7 +23,7 @@ Each agent is invoked as a `claude -p` subprocess with:
 - `--output-format stream-json` + `--verbose` — real-time streaming of tool calls; the runner accumulates `assistant` text events to extract the final result
 - `--allowedTools` / `--disallowedTools` — per-agent tool permissions from `agent.json` (uses the same syntax as native Claude Code CLI flags)
 - `--tools` — when `allowedTools` is set, the built-in tools it names (`Bash(git *)` → `Bash`; `mcp__*` entries skipped), so the agent has no other built-in tools. `--allowedTools` alone only pre-approves tools; it does not remove the rest (`claude.BuiltinTools`). MCP servers from the user's Claude Code config are not affected by `--tools`.
-- `--json-schema` — agent runs only (not hooks or curation): the JSON Schema of the agent's `AgentOutput` (`output.Schema`), so Claude Code validates the final answer and returns it in the result event's `structured_output`
+- `--json-schema` — agent runs: the JSON Schema of the agent's `AgentOutput` (`output.Schema`), so Claude Code validates the final answer and returns it in the result event's `structured_output`; memory curation: `{ log }` (`prompt.MemoryCurationSchema`). Not hooks
 - `--no-session-persistence` — no session clutter
 
 The orchestrator assembles a layered prompt: AGENT.md (role) → optional `--focus` context (priority section) → existing task titles (from aven; left out for `input: "review"` agents) → task content (plus its aven notes, oldest first, under `## Task Notes`), PR review comments, or the PR under review → output format instructions. The prompt is passed via stdin. Claude returns structured JSON as its final output — the orchestrator parses this to create aven tasks, git commits, and PRs.
@@ -68,7 +68,7 @@ Each `claude -p` call is stateless. Memory is external:
 
 - **Tasks** — stored in aven (local-first SQLite task manager, `aven` CLI must be on PATH). Scoped to the configured `tasks.project` and `tasks.label`; tasks without the label are invisible to vteam. The orchestrator reads tasks via the `TaskManager` interface at prompt-build time and injects a summary of existing task titles, severities, and statuses into every agent's prompt.
 - **Deduplication** — The prompt builder calls `taskManager.getIndex()` and includes every non-deleted labelled task, of every aven status (including `canceled`), in the "Existing Tasks" section. Claude avoids reporting duplicates, so canceling a task in aven acts as "rejected — don't report again". No hashing. aven is the single source of truth.
-- **Per-agent memory** — agents can optionally have a `MEMORY.md` strategy file at `vteam/agents/<name>/MEMORY.md`. Memory has two parts (`internal/memory`): durable facts in `<state>/memory/<agent-name>/facts.md` and a rolling log in `<state>/memory/<agent-name>/store.md`. When present, the orchestrator injects both into the prompt (`## Agent Memory` with `### Durable Facts` and `### Recent Runs`). After the main run, the orchestrator appends the agent's `memoryFacts` to `facts.md` itself (one `- ` line each, whitespace collapsed, exact duplicates skipped); no LLM ever rewrites that file, and only humans prune it. If the agent returned a `memoryUpdate`, the orchestrator spawns a small curation agent that receives the MEMORY.md instructions (system prompt), the current log, and the new update — never the facts — and returns the complete replacement log, written back to `store.md`. Memory files are local-only (see Local state). Curation failure is non-fatal.
+- **Per-agent memory** — agents can optionally have a `MEMORY.md` strategy file at `vteam/agents/<name>/MEMORY.md`. Memory has two parts (`internal/memory`): durable facts in `<state>/memory/<agent-name>/facts.md` and a rolling log in `<state>/memory/<agent-name>/store.md`. When present, the orchestrator injects both into the prompt (`## Agent Memory` with `### Durable Facts` and `### Recent Runs`). After the main run, the orchestrator appends the agent's `memoryFacts` to `facts.md` itself (one `- ` line each, whitespace collapsed, exact duplicates skipped); no LLM ever rewrites that file, and only humans prune it. If the agent returned a `memoryUpdate`, the orchestrator appends it to `store.md` itself (`memory.AppendLog`) under a heading it builds from the run (`logEntry` in `internal/run/memory.go`): `### <local date and time> · <status> · task "<title>" · reviewed #<n> "<title>" by @<author> · PR <url> · N task(s) created`, then `Focus: <first line>` when the run had a focus. The status is the agent's own (`RunOutcome.agentStatus`) unless the run failed. Only when the log passes its budget of non-blank lines (`memory.maxLines`, default `config.DefaultMemoryMaxLines` = 40) does the orchestrator spawn a small curation agent, which receives the MEMORY.md instructions (system prompt) and the whole log — never the facts — and returns the compacted log (aimed at two thirds of the budget) as `{ log }` through `--json-schema`. vteam rejects an empty compaction or one under a quarter of the log as it was before this run's entry (`memory.CheckCompacted`), keeping the appended log; otherwise it saves the old log to `store.md.prev` and writes the new one (`memory.ReplaceLog`). A compaction still over budget is kept with a warning. Memory files are written through a temp file and a rename, and are local-only (see Local state). Curation failure is non-fatal.
 
 ### Local state
 
@@ -129,7 +129,7 @@ Each agent is a directory `vteam/agents/<name>/`. `AGENT.md` (required — its p
 - `resolveThreads` (default: `false`, requires `input: "task"` and `worktree: true`) — resolve each review thread the agent replied to on a PR follow-up
 - `allowedTools` — Claude Code tools the agent may use (same syntax as the `--allowedTools` CLI flag, e.g. `["Read", "Bash(git *)"]`). When set, it is also the agent's whole built-in toolset (passed as `--tools`); an allowlist of only `mcp__*` tools leaves no built-in tools. Omit it for Claude Code's default toolset.
 - `disallowedTools` — Claude Code tools the agent may NOT use (same syntax as `--disallowedTools`)
-- `memory` / `onFinish` — `{ model?, allowedTools?, disallowedTools? }` for the memory curation agent and the on-finish hook. The `MEMORY.md` / `ON_FINISH.md` file enables the feature; the section only configures it, and a section without its markdown file is a load error.
+- `memory` / `onFinish` — `{ model?, allowedTools?, disallowedTools? }` for the memory curation agent and the on-finish hook; `memory` also takes `maxLines` (positive integer, default 40), the rolling log's budget of non-blank lines before it is compacted. The `MEMORY.md` / `ON_FINISH.md` file enables the feature; the section only configures it, and a section without its markdown file is a load error.
 - `$schema` — ignored by vteam; points editors at the JSON Schema
 
 `config.ResolveAgent` (`internal/config/agent.go`) validates `agent.json` on load with `ParseAgentConfig`, a hand-written validator in `internal/config/check.go` whose messages match the old zod ones. It is strict: unknown keys are rejected at every level, and cross-field rules (e.g. `readOnly` requires `worktree`) are extra checks in the validator. A missing `agent.json` means all defaults. Any `AGENT.md`, `MEMORY.md`, or `ON_FINISH.md` that starts with `---` is a load error — YAML frontmatter is no longer supported and must be moved to `agent.json` by hand.
@@ -198,18 +198,18 @@ On macOS, `run.Deps.Notifier` (`internal/notify`, `osascript` with the text pass
 
 ### Per-agent memory
 
-An agent can optionally have a `MEMORY.md` file at `vteam/agents/<name>/MEMORY.md`. This defines the memory curation strategy — how accumulated memory should be maintained across runs.
+An agent can optionally have a `MEMORY.md` file at `vteam/agents/<name>/MEMORY.md`. This defines the memory curation strategy — how the rolling log is compacted once it passes its line budget.
 
 The MEMORY.md content is the curation agent's system prompt for the rolling log, e.g.:
 
 ```markdown
 Keep a running list of areas scanned.
-Maximum 30 lines — drop oldest entries first.
+When compacting, drop the oldest entries first.
 ```
 
 What counts as a durable fact is the agent's call, so that guidance goes in `AGENT.md` (the default templates end with a `## Memory` section), and the output instructions explain `memoryUpdate` vs `memoryFacts`. Facts are appended in the `Memory` section of the run log, before curation.
 
-Its `model`, `allowedTools`, and `disallowedTools` go in the `memory` section of `agent.json`. Memory data is stored in `<state>/memory/<agent-name>/facts.md` and `store.md`. Facts are recorded and the curation agent runs after each agent run (an interactive session's in `vteam session finalize`, not on a stop); failures do not affect the agent run's exit status. `vteam status` warns under **Waiting on you** when an agent's `facts.md` has more than `memory.FactsWarnLines` (50) non-blank lines.
+Its `model`, `allowedTools`, and `disallowedTools` go in the `memory` section of `agent.json`. Memory data is stored in `<state>/memory/<agent-name>/facts.md` and `store.md`. Facts and the log entry are recorded after each agent run, and the curation agent runs when the log is over budget (an interactive session's in `vteam session finalize`, not on a stop); failures do not affect the agent run's exit status. `vteam status` warns under **Waiting on you** when an agent's `facts.md` has more than `memory.FactsWarnLines` (50) non-blank lines.
 
 ## Claude Code skills
 
@@ -270,7 +270,7 @@ internal/
 ├── platform/                     Platform interface; GitHub (gh) and GitLab (glab) PRs, threads, labels; detection from the origin remote
 ├── run/                          vteam run <agent> — main orchestration flow on injected Deps; interactive hand-off, Submit, Finalize
 ├── session/                      Interactive session state under <state>/sessions/<runId>/; find by id or worktree dir; abandoned-session cleanup
-├── memory/                       Agent memory files under <state>/memory/<agent>/: append-only facts.md, curated store.md log
+├── memory/                       Agent memory files under <state>/memory/<agent>/: append-only facts.md, store.md log compacted over budget
 ├── notify/                       Desktop notifications (osascript on macOS, no-op elsewhere)
 ├── workmux/                      workmux CLI client (add --headless, open, list, remove) for interactive runs
 ├── review/                       Code review agents: PR candidates by reviewFilter, review markers, diff line anchoring, review text

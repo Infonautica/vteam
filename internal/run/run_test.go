@@ -20,6 +20,7 @@ import (
 	"github.com/leodnlv/vteam/internal/log"
 	"github.com/leodnlv/vteam/internal/memory"
 	"github.com/leodnlv/vteam/internal/model"
+	"github.com/leodnlv/vteam/internal/prompt"
 	"github.com/leodnlv/vteam/internal/statedir"
 	"github.com/leodnlv/vteam/internal/tasks"
 	"github.com/leodnlv/vteam/internal/tasks/taskstest"
@@ -37,6 +38,7 @@ type obj = map[string]any
 type project struct {
 	onFinish, memory bool
 	existingMemory   string
+	memoryMaxLines   int
 	agent            obj
 }
 
@@ -103,6 +105,9 @@ func setup(t *testing.T, p project) *harness {
 	}
 	if p.memory {
 		cfg["memory"] = obj{"model": "haiku"}
+		if p.memoryMaxLines > 0 {
+			cfg["memory"] = obj{"model": "haiku", "maxLines": p.memoryMaxLines}
+		}
 		writeFile(t, filepath.Join(cwd, "vteam", "agents", "test-agent", "MEMORY.md"), "Keep a running list of scanned areas.")
 	}
 	writeAgent(t, cwd, "test-agent", cfg, "You are a test agent.")
@@ -245,49 +250,91 @@ func TestAgentOutputToOnFinish(t *testing.T) {
 }
 
 func TestAgentOutputToMemory(t *testing.T) {
-	t.Run("passes memoryUpdate to curation agent", func(t *testing.T) {
-		h := setup(t, project{memory: true})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Scanned auth module.", "memoryUpdate": "Scanned src/auth.ts — found singleton pattern."})).thenText("Updated memory content.")
+	t.Run("appends memoryUpdate to store.md under a heading, without curation while under budget", func(t *testing.T) {
+		h := setup(t, project{memory: true, existingMemory: "### earlier\nScanned foo/\n"})
+		h.claude.thenText(jsonText(obj{"status": "partial", "summary": "Done.", "memoryUpdate": "  Scanned src/auth.ts.\n"}))
 		h.mustRun()
-		curation := h.prompt(1)
-		requireContains(t, curation.UserPrompt, "Scanned src/auth.ts — found singleton pattern.", "## New Update")
+		if n := len(h.claude.Calls()); n != 1 {
+			t.Errorf("%d calls, want no curation", n)
+		}
+		log := memory.ReadLog(h.state, "test-agent")
+		if !regexp.MustCompile(`^### earlier\nScanned foo/\n\n### \d{4}-\d\d-\d\d \d\d:\d\d · partial\nScanned src/auth\.ts\.$`).MatchString(log) {
+			t.Errorf("log = %q", log)
+		}
+		requireContains(t, h.out.String(), "memory log updated (4/40 lines)")
+	})
+
+	t.Run("compacts the log with the curation agent once it passes its budget", func(t *testing.T) {
+		h := setup(t, project{memory: true, memoryMaxLines: 3, existingMemory: "- one\n- two\n- three"})
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "Now: scanned bar/"})).
+			thenText(jsonText(obj{"log": "- one to three\n- bar/"}))
+		h.mustRun()
+		curation := h.claude.Calls()[1]
 		requireContains(t, curation.SystemPrompt, "Keep a running list of scanned areas.")
+		requireContains(t, curation.UserPrompt, "## Memory Log\n\n- one\n- two\n- three\n\n### ", "Now: scanned bar/", "budget of 3", "at most 2 non-blank lines")
+		if curation.JSONSchema != prompt.MemoryCurationSchema {
+			t.Errorf("schema = %q", curation.JSONSchema)
+		}
+		if got := memory.ReadLog(h.state, "test-agent"); got != "- one to three\n- bar/" {
+			t.Errorf("log = %q", got)
+		}
+		if data, _ := os.ReadFile(memory.PrevLogPath(h.state, "test-agent")); !strings.HasPrefix(string(data), "- one\n- two\n- three\n\n### ") {
+			t.Errorf("store.md.prev = %q", data)
+		}
+		requireContains(t, h.out.String(), "memory log compacted to 2 lines")
 	})
 
-	t.Run("writes curation result to store.md", func(t *testing.T) {
-		h := setup(t, project{memory: true})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "New info."})).thenText("  - Scanned auth module\n- Found singleton pattern\n\n")
+	t.Run("reads the compacted log from structured output", func(t *testing.T) {
+		h := setup(t, project{memory: true, memoryMaxLines: 1, existingMemory: "- old"})
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).
+			then(func(claude.Options) claude.Result {
+				r := result("ignored", 0)
+				r.StructuredOutput = jsonText(obj{"log": "- old, x"})
+				return r
+			})
 		h.mustRun()
-		data, err := os.ReadFile(memory.LogPath(h.state, "test-agent"))
-		if err != nil || string(data) != "- Scanned auth module\n- Found singleton pattern\n" {
-			t.Errorf("store = %q err %v", data, err)
+		if got := memory.ReadLog(h.state, "test-agent"); got != "- old, x" {
+			t.Errorf("log = %q", got)
 		}
 	})
 
-	t.Run("includes existing memory in curation prompt", func(t *testing.T) {
-		h := setup(t, project{memory: true, existingMemory: "Previously: scanned foo/"})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "Now: scanned bar/"})).thenText("Merged memory.")
+	t.Run("warns when the compacted log is still over budget", func(t *testing.T) {
+		h := setup(t, project{memory: true, memoryMaxLines: 1, existingMemory: "- a\n- b"})
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).
+			thenText(jsonText(obj{"log": "- a\n- b, x"}))
 		h.mustRun()
-		requireContains(t, h.prompt(1).UserPrompt, "Previously: scanned foo/", "Now: scanned bar/")
+		requireContains(t, h.out.String(), "memory log compacted to 2 lines, still over its budget of 1")
 	})
 
-	t.Run("keeps the old memory when curation produces nothing", func(t *testing.T) {
-		h := setup(t, project{memory: true, existingMemory: "kept"})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).then(func(claude.Options) claude.Result { return result("", 1) })
-		h.mustRun()
-		if data, _ := os.ReadFile(memory.LogPath(h.state, "test-agent")); string(data) != "kept" {
-			t.Errorf("store = %q", data)
-		}
-		requireContains(t, h.out.String(), "memory curation produced no output or failed")
-	})
+	for name, answer := range map[string]claude.Result{
+		"fails":                     result("", 1),
+		"answers without a log":     result("Here is the memory: - a", 0),
+		"drops the earlier entries": result(jsonText(obj{"log": "x"}), 0),
+	} {
+		t.Run("keeps the appended log when the curation agent "+name, func(t *testing.T) {
+			old := strings.Repeat("- earlier entry\n", 10)
+			h := setup(t, project{memory: true, memoryMaxLines: 5, existingMemory: old})
+			h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).
+				then(func(claude.Options) claude.Result { return answer })
+			h.mustRun()
+			log := memory.ReadLog(h.state, "test-agent")
+			if !strings.HasPrefix(log, strings.TrimSpace(old)) || !strings.HasSuffix(log, "\nx") {
+				t.Errorf("log = %q", log)
+			}
+			if _, err := os.Stat(memory.PrevLogPath(h.state, "test-agent")); !os.IsNotExist(err) {
+				t.Errorf("store.md.prev written: %v", err)
+			}
+			requireContains(t, h.out.String(), "memory compaction failed, the log is kept as is")
+		})
+	}
 
-	t.Run("reports a memory store that cannot be written", func(t *testing.T) {
+	t.Run("reports a memory log that cannot be written", func(t *testing.T) {
 		h := setup(t, project{memory: true})
 		writeFile(t, filepath.Join(h.state, "memory"), "a file where the directory should be")
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"})).thenText("curated")
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x"}))
 		h.mustRun()
-		requireContains(t, h.out.String(), "memory curation failed")
-		requireNotContains(t, h.out.String(), "memory updated")
+		requireContains(t, h.out.String(), "failed to update the memory log")
+		requireNotContains(t, h.out.String(), "memory log updated")
 	})
 
 	t.Run("skips curation when agent returns no memoryUpdate", func(t *testing.T) {
@@ -332,15 +379,46 @@ func TestAgentOutputToMemory(t *testing.T) {
 	})
 
 	t.Run("never shows facts to the curation agent", func(t *testing.T) {
-		h := setup(t, project{memory: true, existingMemory: "log entry"})
+		h := setup(t, project{memory: true, memoryMaxLines: 1, existingMemory: "log entry"})
 		writeFile(t, memory.FactsPath(h.state, "test-agent"), "- durable\n")
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x", "memoryFacts": []string{"new fact"}})).thenText("curated")
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "x", "memoryFacts": []string{"new fact"}})).
+			thenText(jsonText(obj{"log": "log entry, x"}))
 		h.mustRun()
 		requireContains(t, h.prompt(0).UserPrompt, "### Durable Facts\n\n- durable", "### Recent Runs\n\nlog entry")
 		requireNotContains(t, h.prompt(1).UserPrompt, "durable", "new fact")
 		data, _ := os.ReadFile(memory.FactsPath(h.state, "test-agent"))
 		if string(data) != "- durable\n- new fact\n" {
 			t.Errorf("facts = %q", data)
+		}
+	})
+}
+
+func TestMemoryLogEntryHeading(t *testing.T) {
+	t.Run("names the task, the PR, and the first line of the focus", func(t *testing.T) {
+		h := setup(t, project{memory: true, agent: obj{"input": "task"}})
+		h.tasks.Add(model.Task{Ref: "VTM-1", Title: "Fix login", Status: "todo", Severity: "high"})
+		h.claude.thenText(jsonText(obj{"status": "blocked", "summary": "Stuck.", "memoryUpdate": "Needs a DB."}))
+		if err := h.run("test-agent", "https://sentry.io/issues/456\nmore detail"); err != nil {
+			t.Fatal(err)
+		}
+		log := memory.ReadLog(h.state, "test-agent")
+		requireContains(t, log, ` · blocked · task "Fix login"`+"\nFocus: https://sentry.io/issues/456 …\nNeeds a DB.")
+	})
+
+	t.Run("says which pull request a review agent reviewed and who wrote it", func(t *testing.T) {
+		h := &runner{outcome: &model.RunOutcome{Status: "completed", AgentStatus: "completed", CompletedAt: "bad time"},
+			codeReview: &model.CodeReviewContext{PR: model.OpenPR{ReviewablePR: model.ReviewablePR{Number: 12, Title: "Add cache"}, Author: "amy"}},
+			memUpdate:  "Flagged a race."}
+		if got, want := h.logEntry(), "### bad time · completed · reviewed #12 \"Add cache\" by @amy\nFlagged a race."; got != want {
+			t.Errorf("entry = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("counts created tasks and links an opened PR", func(t *testing.T) {
+		h := &runner{outcome: &model.RunOutcome{Status: "failed", CompletedAt: "t", PRURL: "https://x/pull/3", TasksCreated: []string{"A", "B"}},
+			memUpdate: "m"}
+		if got, want := h.logEntry(), "### t · failed · PR https://x/pull/3 · 2 task(s) created\nm"; got != want {
+			t.Errorf("entry = %q, want %q", got, want)
 		}
 	})
 }
@@ -662,9 +740,9 @@ func TestTaskInputLifecycle(t *testing.T) {
 
 func TestCombinedOnFinishAndMemory(t *testing.T) {
 	t.Run("runs both ON_FINISH and memory curation when both configured", func(t *testing.T) {
-		h := setup(t, project{onFinish: true, memory: true})
+		h := setup(t, project{onFinish: true, memory: true, memoryMaxLines: 1})
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "content": obj{"type": "generic", "body": "Review report."}, "memoryUpdate": "Scanned module X."})).
-			thenText("hook ok").thenText("Updated memory.")
+			thenText("hook ok").thenText(jsonText(obj{"log": "Updated memory."}))
 		h.mustRun()
 		if len(h.claude.Calls()) != 3 {
 			t.Fatalf("%d calls", len(h.claude.Calls()))
@@ -703,22 +781,11 @@ func TestFocusFlow(t *testing.T) {
 		requireContains(t, h.prompt(1).UserPrompt, "Focus Context", "https://sentry.io/issues/123")
 	})
 
-	t.Run("passes focus to memory curation", func(t *testing.T) {
-		h := setup(t, project{memory: true})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "memoryUpdate": "Investigated auth error."})).thenText("Updated memory.")
-		if err := h.run("test-agent", "https://sentry.io/issues/456"); err != nil {
-			t.Fatal(err)
-		}
-		requireContains(t, h.prompt(1).UserPrompt, "Run Context", "https://sentry.io/issues/456")
-	})
-
-	t.Run("omits focus sections when no focus provided", func(t *testing.T) {
-		h := setup(t, project{onFinish: true, memory: true})
-		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "content": obj{"type": "generic", "body": "Report."}, "memoryUpdate": "Scanned X."})).
-			thenText("hook ok").thenText("Updated memory.")
+	t.Run("omits the focus section when no focus provided", func(t *testing.T) {
+		h := setup(t, project{onFinish: true})
+		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Done.", "content": obj{"type": "generic", "body": "Report."}})).thenText("hook ok")
 		h.mustRun()
 		requireNotContains(t, h.prompt(1).UserPrompt, "Focus Context")
-		requireNotContains(t, h.prompt(2).UserPrompt, "Run Context")
 	})
 }
 
