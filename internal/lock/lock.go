@@ -57,6 +57,14 @@ func readInfo(lockDir string) (Info, error) {
 	return info, err
 }
 
+func writeInfo(lockDir string, data []byte) error {
+	tmp := filepath.Join(lockDir, "info.json.tmp")
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(lockDir, "info.json"))
+}
+
 // ReadLive returns the lock's info when its holder is still alive.
 func ReadLive(lockDir string) (Info, bool) {
 	info, err := readInfo(lockDir)
@@ -68,11 +76,11 @@ func ReadLive(lockDir string) (Info, bool) {
 
 func isStale(lockDir string) bool {
 	info, err := readInfo(lockDir)
-	if errors.Is(err, os.ErrNotExist) {
+	if err != nil {
 		stat, statErr := os.Stat(lockDir)
 		return statErr != nil || time.Since(stat.ModTime()) > StaleAfter
 	}
-	return err != nil || !IsProcessAlive(info.PID)
+	return !IsProcessAlive(info.PID)
 }
 
 // removeStale moves the lock aside before checking it again, so two waiters cannot both delete one lock and a lock re-created in between is never deleted.
