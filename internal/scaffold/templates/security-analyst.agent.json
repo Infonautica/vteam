@@ -14,13 +14,30 @@
     "Bash(pnpm audit *)",
     "Bash(pnpm outdated *)",
     "Bash(yarn audit *)",
-    "Bash(yarn outdated *)"
+    "Bash(yarn outdated *)",
+    "Bash(govulncheck *)",
+    "Bash(go list *)",
+    "Bash(go mod why *)",
+    "Bash(pip-audit *)",
+    "Bash(pip list *)",
+    "Bash(cargo audit *)",
+    "Bash(cargo outdated *)",
+    "Bash(cargo tree *)",
+    "Bash(bundle-audit *)",
+    "Bash(bundle outdated *)",
+    "Bash(osv-scanner *)"
   ],
   "disallowedTools": [
     "Bash(npm audit fix)",
     "Bash(npm audit fix *)",
     "Bash(pnpm audit --fix)",
-    "Bash(pnpm audit --fix *)"
+    "Bash(pnpm audit --fix *)",
+    "Bash(pip-audit --fix *)",
+    "Bash(pip-audit * --fix *)",
+    "Bash(pip-audit * --fix)",
+    "Bash(cargo audit fix)",
+    "Bash(cargo audit fix *)",
+    "Bash(osv-scanner fix *)"
   ],
   "memory": {
     "model": "haiku"
