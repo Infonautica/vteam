@@ -1313,7 +1313,7 @@ func TestNotifications(t *testing.T) {
 		h := setup(t, project{agent: obj{"output": "task"}})
 		h.claude.thenText(jsonText(obj{"status": "completed", "summary": "Found.", "content": obj{"type": "task", "body": finding("Missing error handling")}}))
 		h.mustRun()
-		want := []notification{{"vteam test-agent: new task", "VTM-1 Missing error handling"}}
+		want := []notification{{"vteam test-agent: new task", "VTM-1 Missing error handling", ""}}
 		if diff := cmp.Diff(want, h.notifier.Sent()); diff != "" {
 			t.Error(diff)
 		}
@@ -1333,7 +1333,7 @@ func TestNotifications(t *testing.T) {
 		h.tasks.Add(model.Task{Ref: "VTM-NEW1", Title: "Fix the thing", Status: "todo", Severity: "high", Description: "It is broken.", CreatedAt: "2026-10-01T00:00:00Z"})
 		agentEditing(h, nil, true)
 		h.mustRun()
-		want := []notification{{"vteam test-agent: PR created", "VTM-NEW1 Fix the thing"}}
+		want := []notification{{"vteam test-agent: PR created", "VTM-NEW1 Fix the thing", "https://github.com/org/repo/pull/99"}}
 		if diff := cmp.Diff(want, h.notifier.Sent()); diff != "" {
 			t.Error(diff)
 		}
@@ -1344,7 +1344,7 @@ func TestNotifications(t *testing.T) {
 		agentEditing(h, nil, true)
 		h.mustRun()
 		sent := h.notifier.Sent()
-		if diff := cmp.Diff([]notification{{"vteam test-agent: PR created", "VTM-1 guard null email"}}, sent); diff != "" {
+		if diff := cmp.Diff([]notification{{"vteam test-agent: PR created", "VTM-1 guard null email", "https://github.com/org/repo/pull/99"}}, sent); diff != "" {
 			t.Error(diff)
 		}
 	})
