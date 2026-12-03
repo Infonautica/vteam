@@ -85,18 +85,16 @@ type glDiscussion struct {
 	Notes []glNote `json:"notes"`
 }
 
-func (g *GitLab) discussions(ctx context.Context, number int, query string) ([]glDiscussion, error) {
-	out, err := g.glab(ctx, "api", g.mrPath(number, "/discussions"+query))
+func (g *GitLab) discussions(ctx context.Context, number int) ([]glDiscussion, error) {
+	out, err := g.glab(ctx, "api", "--paginate", g.mrPath(number, "/discussions?per_page=100"))
 	if err != nil {
 		return nil, err
 	}
-	var discussions []glDiscussion
-	err = decode(out, "glab discussions", &discussions)
-	return discussions, err
+	return decodeList[glDiscussion](out, "glab discussions")
 }
 
 func (g *GitLab) ReviewComments(ctx context.Context, number int) ([]model.ReviewComment, error) {
-	discussions, err := g.discussions(ctx, number, "")
+	discussions, err := g.discussions(ctx, number)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +198,7 @@ func GitLabReviewStatus(detailedMergeStatus string, a Approvals) model.PRReviewS
 }
 
 func (g *GitLab) OpenReviewThreads(ctx context.Context, number int) ([]model.ReviewThread, error) {
-	discussions, err := g.discussions(ctx, number, "?per_page=100")
+	discussions, err := g.discussions(ctx, number)
 	if err != nil {
 		return nil, err
 	}
