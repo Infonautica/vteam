@@ -5,3 +5,4 @@ vteam/.locks/
 vteam/.logs/
 vteam/.memory/
 .workmux.yaml
+.DS_Store
