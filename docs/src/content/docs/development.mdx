@@ -23,11 +23,11 @@ vteam keeps external dependencies to a minimum: `cobra` for the CLI, `bubbletea`
 
 ## This documentation site
 
-The site lives in `docs/` and is built with [Astro](https://astro.build) and the [Lotus](https://github.com/prosefly/astro-theme-lotus) theme, using [Bun](https://bun.sh):
+The site lives in `docs/` and is built with [Astro](https://astro.build) and the [Starlight](https://starlight.astro.build) docs framework with the [Lucode](https://github.com/lucas-labs/lucode-starlight-theme) theme, using [Bun](https://bun.sh):
 
 ```bash
 just docs           # bun run dev in docs/
 just docs-build     # bun run build in docs/ (output in docs/dist)
 ```
 
-Pages are MDX files in `docs/src/content/docs/`; the sidebar and header are configured in `docs/theme.config.json`.
+Pages are MDX files in `docs/src/content/docs/`; the sidebar, header links, and footer are configured in `docs/astro.config.ts`.

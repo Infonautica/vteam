@@ -289,10 +289,11 @@ internal/
 testdata/
 ├── golden/                       Frozen goldens captured from the old TypeScript implementation
 └── claude/                       stream-json fixtures replayed by the claude runner tests
-docs/                             User documentation site (Astro + Lotus theme, run with bun)
-├── theme.config.json             Site name, header links, sidebar (docsNav), footer
+docs/                             User documentation site (Astro Starlight + Lucode theme, run with bun); deployed to GitHub Pages at vteam.leodnlv.com by .github/workflows/docs.yml on pushes to main that touch docs/
+├── astro.config.ts               Starlight + Lucode: site title, header links, sidebar, footer
 ├── src/content/docs/             One MDX page per topic: start/, guides/, agents/, configuration/, concepts/, reference/
 ├── public/images/                Screenshots (README links tui-agents.png from here)
+├── public/CNAME                  Custom domain vteam.leodnlv.com for GitHub Pages
 ├── interactive-mode.md           Design notes, not part of the site
 └── go-migration.md               Design notes, not part of the site
 ```
@@ -392,7 +393,7 @@ All three must pass before any commit or PR:
 
 ## Keeping CLAUDE.md and the docs site current
 
-This file is the primary source of truth for how Claude understands vteam. The user-facing documentation is the site in `docs/` (MDX pages under `docs/src/content/docs/`); `README.md` only has the intro, install, quick start, and links to those pages. When you make changes that alter vteam's behavior, update the relevant sections of this file and the matching docs pages in the same commit (and README.md if the change touches its intro, install, or quick start). A new page must be added to `docsNav` in `docs/theme.config.json`, and `just docs-build` must pass. Specifically:
+This file is the primary source of truth for how Claude understands vteam. The user-facing documentation is the site in `docs/` (MDX pages under `docs/src/content/docs/`); `README.md` only has the intro, install, quick start, and links to those pages. When you make changes that alter vteam's behavior, update the relevant sections of this file and the matching docs pages in the same commit (and README.md if the change touches its intro, install, or quick start). A new page must be added to the `sidebar` in `docs/astro.config.ts`, and `just docs-build` must pass. Specifically:
 
 - **New or removed CLI commands** — update Commands and project structure
 - **New or changed `agent.json` fields** — update Agent configuration

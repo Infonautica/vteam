@@ -1,9 +1,11 @@
 import { defineCollection } from 'astro:content';
-import { docsLoader, docsSchema } from '@prosefly/astro-theme-lotus/content';
+import { docsLoader } from '@astrojs/starlight/loaders';
+import { docsSchema } from '@astrojs/starlight/schema';
+import { ExtendDocsSchema } from 'lucode-starlight/schema';
 
-const docs = defineCollection({
-  loader: docsLoader(),
-  schema: docsSchema(),
-});
-
-export const collections = { docs };
+export const collections = {
+  docs: defineCollection({
+    loader: docsLoader(),
+    schema: docsSchema({ extend: ExtendDocsSchema }),
+  }),
+};

@@ -93,7 +93,7 @@ Run `vteam` with no arguments to open the TUI, where you can run agents, put the
 
 ## Documentation
 
-The full documentation is a website in [`docs/`](docs/src/content/docs/). Run it locally with [Bun](https://bun.sh):
+The full documentation is at **[vteam.leodnlv.com](https://vteam.leodnlv.com)**. Its source is in [`docs/`](docs/src/content/docs/); run it locally with [Bun](https://bun.sh):
 
 ```bash
 just docs           # dev server at http://localhost:4321

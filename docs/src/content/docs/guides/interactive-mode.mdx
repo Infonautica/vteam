@@ -3,7 +3,7 @@ title: Interactive mode
 description: Pair with an agent in an interactive Claude Code session instead of a headless run.
 ---
 
-import { Steps } from '@prosefly/astro-components';
+import { Steps } from '@astrojs/starlight/components';
 
 `vteam run <agent> --interactive` (or the **interactive session** toggle in the TUI run dialog) runs the same agent, but instead of `claude -p` it opens the prompt in an interactive Claude Code session that you can pair with. It needs [workmux](https://github.com/raine/workmux) and tmux. Cron runs are always headless.
 

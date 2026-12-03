@@ -12,7 +12,7 @@ description: Reviews a teammate's open pull request and posts a comment-only rev
 - Uses `opus` by default; its memory keeps team conventions and the kinds of comments the team pushed back on
 - Default cron: every 30 minutes (`*/30 * * * *`)
 
-:::warning
+:::caution
 Running checks executes the PR's code on your machine. Reviews post through your `gh`/`glab` login, so teammates see them under your name. Every review and inline comment is marked `🤖 vteam <agent>`.
 :::
 
