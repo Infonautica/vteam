@@ -1356,7 +1356,7 @@ func TestNotifications(t *testing.T) {
 		agentEditing(h, nil, true)
 		h.mustRun()
 		sent := h.notifier.Sent()
-		if len(sent) != 1 || sent[0].Title != "vteam test-agent: task done" || !strings.HasPrefix(sent[0].Message, "VTM-") {
+		if len(sent) != 1 || sent[0].Title != "vteam test-agent: task done" || !strings.HasPrefix(sent[0].Message, "VTM-") || sent[0].URL != prURL {
 			t.Errorf("sent = %v", sent)
 		}
 	})

@@ -26,9 +26,9 @@ type MacOS struct {
 
 func (m MacOS) Notify(ctx context.Context, title, message, url string) error {
 	if m.hasTerminalNotifier() {
-		args := []string{"-title", title, "-message", message, "-group", "vteam"}
+		args := []string{"-title", title, "-message", message}
 		if url != "" {
-			args = append(args, "-open", url)
+			args = append(args, "-open", url, "-group", "vteam:"+url)
 		}
 		_, err := m.Runner.Run(ctx, execx.Cmd{Name: terminalNotifier, Args: args})
 		return err

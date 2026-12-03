@@ -24,7 +24,7 @@ func TestMacOSUsesTerminalNotifierToOpenTheURL(t *testing.T) {
 	if len(calls) != 1 || calls[0].Name != "terminal-notifier" {
 		t.Fatalf("calls = %v", calls)
 	}
-	want := []string{"-title", "vteam coder: PR created", "-message", "VTM-1 fix", "-group", "vteam", "-open", "https://example.com/pull/1"}
+	want := []string{"-title", "vteam coder: PR created", "-message", "VTM-1 fix", "-open", "https://example.com/pull/1", "-group", "vteam:https://example.com/pull/1"}
 	if diff := cmp.Diff(want, calls[0].Args); diff != "" {
 		t.Fatalf("args mismatch (-want +got):\n%s", diff)
 	}
