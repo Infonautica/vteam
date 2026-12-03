@@ -1,0 +1,157 @@
+/*
+ * vteam colors on top of Lucode. Roles and dark values come from internal/palette, the CLI and TUI
+ * palette; the dark background is the terminal background of public/images/tui-agents.png, so the
+ * screenshot blends into the page. Light values are darker shades of the same hues, readable on white.
+ * Lucode's CSS lives in @layer lucode, so these unlayered rules override it.
+ */
+
+:root[data-theme='dark'] {
+    --vt-brand: #6b50ff;
+    --vt-accent: #ff60ff;
+    --vt-on-brand: #fffaf1;
+    --vt-info: #8b75ff;
+    --vt-ok: #00ffb2;
+    --vt-warn: #e8fe96;
+    --vt-fail: #ff577d;
+    --vt-tool: #ff985a;
+    --vt-cron: #00a4ff;
+    --vt-link: var(--vt-info);
+
+    --foreground: #fffaf1;
+    --gray-1: #fffaf1;
+    --gray-2: #d6d3e2;
+    --gray-3: #8a879c;
+    --gray-4: #6a6680;
+    --gray-5: #4a4660;
+    --gray-6: #363750;
+    --gray-7: #2a2b3e;
+    --gray-8: #3c3d57;
+    --background: #222332;
+
+    --vt-low-base: var(--background);
+    --vt-high-base: #ffffff;
+    --vt-low-mix: 22%;
+    --vt-high-mix: 55%;
+}
+
+:root[data-theme='light'] {
+    --vt-brand: #6b50ff;
+    --vt-accent: #c026d3;
+    --vt-on-brand: #fffaf1;
+    --vt-info: #5b3fe6;
+    --vt-ok: #00875f;
+    --vt-warn: #6b7a00;
+    --vt-fail: #d42a54;
+    --vt-tool: #c2560f;
+    --vt-cron: #0072c6;
+    --vt-link: var(--vt-brand);
+
+    --foreground: #1b1a22;
+    --gray-1: #1b1a22;
+    --gray-2: #272533;
+    --gray-3: #4a4660;
+    --gray-4: #6a6680;
+    --gray-5: #aaa6bc;
+    --gray-6: #e3e0ec;
+    --gray-7: #f5f4fa;
+    --gray-8: #ecebf3;
+    --background: #ffffff;
+
+    --vt-low-base: var(--background);
+    --vt-high-base: #000000;
+    --vt-low-mix: 10%;
+    --vt-high-mix: 70%;
+}
+
+:root[data-theme] {
+    --orange: var(--vt-tool);
+    --green: var(--vt-ok);
+    --blue: var(--vt-cron);
+    --purple: var(--vt-info);
+    --red: var(--vt-fail);
+    --orange-low: color-mix(in oklab, var(--orange) var(--vt-low-mix), var(--vt-low-base));
+    --green-low: color-mix(in oklab, var(--green) var(--vt-low-mix), var(--vt-low-base));
+    --blue-low: color-mix(in oklab, var(--blue) var(--vt-low-mix), var(--vt-low-base));
+    --purple-low: color-mix(in oklab, var(--purple) var(--vt-low-mix), var(--vt-low-base));
+    --red-low: color-mix(in oklab, var(--red) var(--vt-low-mix), var(--vt-low-base));
+    --orange-high: color-mix(in oklab, var(--orange) var(--vt-high-mix), var(--vt-high-base));
+    --green-high: color-mix(in oklab, var(--green) var(--vt-high-mix), var(--vt-high-base));
+    --blue-high: color-mix(in oklab, var(--blue) var(--vt-high-mix), var(--vt-high-base));
+    --purple-high: color-mix(in oklab, var(--purple) var(--vt-high-mix), var(--vt-high-base));
+    --red-high: color-mix(in oklab, var(--red) var(--vt-high-mix), var(--vt-high-base));
+
+    --primary: var(--vt-brand);
+    --primary-foreground: var(--vt-on-brand);
+    --secondary: var(--gray-7);
+    --muted: var(--gray-6);
+    --muted-foreground: var(--gray-4);
+    --accent: color-mix(in oklab, var(--vt-brand) 22%, var(--background));
+    --accent-foreground: var(--foreground);
+    --border: var(--gray-6);
+    --ring: var(--vt-brand);
+    --code-background: var(--gray-7);
+    --popover-background: var(--gray-7);
+
+    --sl-color-text-accent: var(--vt-link);
+    --sl-color-accent-low: color-mix(in oklab, var(--vt-brand) 22%, var(--background));
+    --sl-color-accent: var(--vt-brand);
+    --sl-color-accent-high: var(--vt-link);
+}
+
+:root[data-theme='dark'] {
+    --muted-foreground: var(--gray-3);
+}
+
+.sl-markdown-content a:not([class]) {
+    color: var(--vt-link);
+    text-decoration-color: color-mix(in oklab, var(--vt-link) 45%, transparent);
+}
+
+.sl-markdown-content a:not([class]):hover {
+    text-decoration-color: var(--vt-accent);
+}
+
+.sl-markdown-content .starlight-aside {
+    --vt-aside: var(--muted-foreground);
+    --aside-background: color-mix(in oklab, var(--vt-aside) 10%, var(--code-background));
+    --aside-border: color-mix(in oklab, var(--vt-aside) 45%, var(--border));
+    --aside-title: var(--vt-aside);
+    --aside-content: color-mix(in oklab, var(--vt-aside) 25%, var(--foreground));
+}
+
+.sl-markdown-content .starlight-aside--note {
+    --vt-aside: var(--vt-info);
+}
+
+.sl-markdown-content .starlight-aside--tip {
+    --vt-aside: var(--vt-ok);
+}
+
+.sl-markdown-content .starlight-aside--caution {
+    --vt-aside: var(--vt-warn);
+}
+
+.sl-markdown-content .starlight-aside--danger {
+    --vt-aside: var(--vt-fail);
+}
+
+.sl-markdown-content .sl-badge:is(.note, .tip, .success, .caution, .danger) {
+    --badge-background: color-mix(in oklab, var(--vt-badge) 16%, var(--background));
+    --badge-foreground: var(--vt-badge);
+}
+
+.sl-markdown-content .sl-badge.note {
+    --vt-badge: var(--vt-info);
+}
+
+.sl-markdown-content .sl-badge:is(.tip, .success) {
+    --vt-badge: var(--vt-ok);
+}
+
+.sl-markdown-content .sl-badge.caution {
+    --vt-badge: var(--vt-warn);
+}
+
+.sl-markdown-content .sl-badge.danger {
+    --vt-badge: var(--vt-fail);
+}

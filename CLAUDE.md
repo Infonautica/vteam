@@ -292,6 +292,7 @@ testdata/
 docs/                             User documentation site (Astro Starlight + Lucode theme, run with bun); deployed to GitHub Pages at vteam.leodnlv.com by .github/workflows/docs.yml on pushes to main that touch docs/
 ├── astro.config.ts               Starlight + Lucode: site title, header links, sidebar, footer
 ├── src/content/docs/             One MDX page per topic: start/, guides/, agents/, configuration/, concepts/, reference/
+├── src/styles/theme.css          Lucode color overrides mirroring internal/palette (dark = palette values on the screenshot's #222332 background, light = darker shades); update both together
 ├── public/images/                Screenshots (README links tui-agents.png from here)
 └── public/CNAME                  Custom domain vteam.leodnlv.com for GitHub Pages
 ```

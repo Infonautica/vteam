@@ -1,6 +1,6 @@
 // Package palette maps the roles vteam colors text by to terminal colors.
 // Every command (through internal/ansi) and the TUI (through lipgloss) read their colors from here,
-// so changing a role here restyles all of vteam.
+// so changing a role here restyles all of vteam. The docs site mirrors these values in docs/src/styles/theme.css.
 package palette
 
 import (

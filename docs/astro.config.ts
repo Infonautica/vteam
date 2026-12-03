@@ -12,6 +12,7 @@ export default defineConfig({
       description:
         'A virtual development team of Claude Code agents that review your codebase and fix what they find.',
       favicon: '/favicon.svg',
+      customCss: ['./src/styles/theme.css'],
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/leodnlv/vteam' }],
       editLink: { baseUrl: 'https://github.com/leodnlv/vteam/edit/main/docs/' },
       plugins: [
