@@ -6,11 +6,9 @@
   "worktree": true,
   "readOnly": true,
   "reviewFilter": {
-    "authors": [],
+    "authors": ["leodnlv"],
     "drafts": false,
-    "skipLabels": [
-      "no-bot-review"
-    ]
+    "skipLabels": ["no-bot-review"]
   },
   "allowedTools": [
     "Read",
