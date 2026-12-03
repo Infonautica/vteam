@@ -29,6 +29,18 @@ func TestMacOSPassesTextAsArguments(t *testing.T) {
 	}
 }
 
+func TestMacOSSeparatesDashLeadingTextFromOptions(t *testing.T) {
+	fake := &execx.Fake{Handler: func(execx.Cmd) (string, error) { return "", nil }}
+	if err := (MacOS{Runner: fake}).Notify(context.Background(), "-title", "-message"); err != nil {
+		t.Fatal(err)
+	}
+	args := fake.Calls()[0].Args
+	tail := args[len(args)-3:]
+	if tail[0] != "--" || tail[1] != "-message" || tail[2] != "-title" {
+		t.Fatalf("tail args = %q", tail)
+	}
+}
+
 func TestMacOSReturnsRunnerError(t *testing.T) {
 	want := errors.New("boom")
 	fake := &execx.Fake{Handler: func(execx.Cmd) (string, error) { return "", want }}
