@@ -9,7 +9,7 @@ import (
 	"github.com/leodnlv/vteam/internal/cron"
 )
 
-// Issue is one validation failure, worded like the zod messages the TypeScript version printed.
+// Issue is one validation failure.
 type Issue struct {
 	Path    []string
 	Message string

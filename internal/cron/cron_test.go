@@ -8,9 +8,6 @@ import (
 	"github.com/leodnlv/vteam/internal/golden"
 )
 
-// Syntax croner accepted but vteam dropped in the Go port.
-var dropped = map[string]bool{"0 0 L * *": true, "0 0 * * 5#2": true}
-
 func TestGolden(t *testing.T) {
 	var cases []struct {
 		Expr  string
@@ -22,7 +19,7 @@ func TestGolden(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Expr, func(t *testing.T) {
 			s, err := Parse(c.Expr)
-			if dropped[c.Expr] || !c.Valid {
+			if !c.Valid {
 				if err == nil {
 					t.Fatal("Parse succeeded, want error")
 				}

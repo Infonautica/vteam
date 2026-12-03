@@ -1,4 +1,4 @@
-// Package golden loads the language-neutral test cases captured from the TypeScript implementation.
+// Package golden loads the table-driven test cases in testdata/golden.
 package golden
 
 import (
