@@ -24,7 +24,7 @@ func (m MacOS) Notify(ctx context.Context, title, message string) error {
 			"-e", "on run argv",
 			"-e", "display notification (item 1 of argv) with title (item 2 of argv)",
 			"-e", "end run",
-			message, title,
+			"--", message, title,
 		},
 	})
 	return err
