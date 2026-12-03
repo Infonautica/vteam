@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -115,5 +116,65 @@ func TestRenderProjectsShortensHomePaths(t *testing.T) {
 
 	if want := "• app  ~/code/app"; got[1] != want {
 		t.Errorf("line = %q, want %q", got[1], want)
+	}
+}
+
+func printedPlain(root string, pruned []statedir.Project) []string {
+	var out bytes.Buffer
+	printPruned(&out, root, pruned)
+	var lines []string
+	for _, l := range strings.Split(strings.TrimRight(out.String(), "\n"), "\n") {
+		if l = strings.TrimSpace(ansi.Strip(l)); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+func TestPrintPrunedWithNothingPrunedShowsPlaceholder(t *testing.T) {
+	got := printedPlain("/state", nil)
+
+	if !strings.Contains(got[0], "projects prune") || !strings.Contains(got[0], "state: /state") {
+		t.Errorf("banner = %q, want it to name the command and state root", got[0])
+	}
+	if !strings.HasPrefix(got[1], "▍ Pruned") {
+		t.Errorf("section = %q, want it to start with %q", got[1], "▍ Pruned")
+	}
+	if diff := cmp.Diff("· nothing to prune", got[2]); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestPrintPrunedListsEachProjectWithDeletedStateDir(t *testing.T) {
+	pruned := []statedir.Project{
+		{Key: "old", Repo: "/src/old", Root: "/state"},
+		{Key: "gone", Repo: "/src/gone", Root: "/state"},
+	}
+
+	got := printedPlain("/state", pruned)
+
+	want := []string{
+		"✓ old  /src/old",
+		"deleted /state/projects/old",
+		"✓ gone  /src/gone",
+		"deleted /state/projects/gone",
+	}
+	if diff := cmp.Diff(want, got[2:]); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestPrintPrunedShortensHomePaths(t *testing.T) {
+	t.Setenv("HOME", "/home/alice")
+	pruned := []statedir.Project{{Key: "app", Repo: "/home/alice/code/app", Root: "/home/alice/.local/state/vteam"}}
+
+	got := printedPlain("/home/alice/.local/state/vteam", pruned)
+
+	if !strings.Contains(got[0], "state: ~/.local/state/vteam") {
+		t.Errorf("banner = %q, want shortened state root", got[0])
+	}
+	want := []string{"✓ app  ~/code/app", "deleted ~/.local/state/vteam/projects/app"}
+	if diff := cmp.Diff(want, got[2:]); diff != "" {
+		t.Error(diff)
 	}
 }
