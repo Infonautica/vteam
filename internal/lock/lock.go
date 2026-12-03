@@ -104,7 +104,7 @@ func Acquire(ctx context.Context, resource, agent string, timeout time.Duration)
 		err := os.Mkdir(dir, 0o755)
 		if err == nil {
 			info, _ := json.Marshal(Info{PID: os.Getpid(), Timestamp: time.Now().UnixMilli(), Agent: agent})
-			if err := os.WriteFile(filepath.Join(dir, "info.json"), info, 0o644); err != nil {
+			if err := writeInfo(dir, info); err != nil {
 				_ = os.RemoveAll(dir)
 				return nil, err
 			}
@@ -126,7 +126,7 @@ func Acquire(ctx context.Context, resource, agent string, timeout time.Duration)
 	return nil, fmt.Errorf("timeout acquiring lock on %s", resource)
 }
 
-// BreakStale removes the lock when its holder is dead, or when it has no info and is older than StaleAfter.
+// BreakStale removes the lock when its holder is dead, or when it has no readable info and is older than StaleAfter.
 func BreakStale(resource string) bool {
 	dir := Dir(resource)
 	if _, err := os.Stat(dir); err != nil || !isStale(dir) {
