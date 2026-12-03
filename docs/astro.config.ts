@@ -11,7 +11,8 @@ export default defineConfig({
       title: 'vteam',
       description:
         'A virtual development team of Claude Code agents that review your codebase and fix what they find.',
-      favicon: '/favicon.svg',
+      favicon: '/favicon-32.png',
+      head: [{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } }],
       customCss: ['./src/styles/theme.css'],
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/leodnlv/vteam' }],
       editLink: { baseUrl: 'https://github.com/leodnlv/vteam/edit/main/docs/' },
