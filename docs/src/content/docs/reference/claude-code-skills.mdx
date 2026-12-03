@@ -1,0 +1,26 @@
+---
+title: Claude Code skills
+description: Skills that teach Claude Code about vteam, scaffold agents, and submit interactive sessions.
+---
+
+Skills live in `skills/` in the vteam repository and are symlinked into `~/.claude/skills/` so they work from any project. Install with:
+
+```bash
+vteam skill install
+```
+
+See `skills/SETUP.md` in the repository for details, and [`vteam skill`](/reference/commands/skill/) for the command.
+
+## `/vteam`
+
+A non-interactive skill that injects full vteam knowledge into the current Claude Code session. Invoke it with `/vteam` when working in a project that uses vteam: Claude will understand the framework's architecture, CLI commands, agent configuration, and design principles without needing to read the docs.
+
+## `/create-vteam-agent`
+
+An interactive skill that scaffolds new vteam agents. It asks clarifying questions about the agent's purpose, input/output modes, worktree needs, tool permissions, memory, and hooks, then generates `agent.json` and `AGENT.md` (and optionally `MEMORY.md` / `ON_FINISH.md`).
+
+Invoke from any project with `/create-vteam-agent`. See [Custom agents](/agents/custom-agents/).
+
+## `/vteam-submit`
+
+Run it inside a session opened by `vteam run <agent> --interactive` when you are done. Claude writes the `AgentOutput` JSON for the session and pipes it to the `vteam submit` command from its prompt, retrying on validation errors. See [Interactive mode](/guides/interactive-mode/).

@@ -1,0 +1,23 @@
+---
+title: Logs
+description: Where each run's output goes and how to read it.
+---
+
+Every `vteam run <agent>` writes its full output to a new file at `logs/<agent>/<ISO-timestamp>.log` in the project's [state directory](/concepts/state/), whether you start it by hand, from the TUI, or the scheduler starts it. The output still goes to your terminal; the log file gets a copy of it. This includes Claude's tool calls, orchestrator messages, the on-finish hook and memory curation, plus the error if the run crashes. The path is printed when the run starts.
+
+## Reading a log
+
+The output is grouped into sections (Setup, Agent, Result, hooks, Cleanup), and each line starts with the time since the run started. Glyphs mark the kind of line:
+
+| Glyph | Line |
+| --- | --- |
+| `•` | orchestrator step |
+| `❯` | Claude text |
+| `⚙` | tool call |
+| `✓` | success |
+| `!` | warning |
+| `✗` | error (including failed tool calls) |
+
+In a terminal the output is colored and tool inputs are cut to one line. The log file has no colors and keeps the full tool input. Set `NO_COLOR=1` to turn colors off, or `FORCE_COLOR=1` to force them on.
+
+The [TUI's Agents tab](/reference/commands/tui/) shows the newest log of the selected agent and follows it while the agent runs. The merge ensurer writes its logs to `logs/merge-ensurer/`.

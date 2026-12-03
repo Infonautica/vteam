@@ -1,0 +1,28 @@
+---
+title: Custom agents
+description: Add your own agent by creating a directory with an AGENT.md.
+---
+
+Add custom agents by creating `vteam/agents/<name>/AGENT.md` (plus an optional `agent.json`). No config changes needed: the presence of `AGENT.md` is what makes the directory an agent.
+
+```
+vteam/agents/<name>/
+├── AGENT.md          # required: the system prompt
+├── agent.json        # optional: orchestrator behavior (see Agent configuration)
+├── MEMORY.md         # optional: enables per-agent memory
+└── ON_FINISH.md      # optional: enables the on-finish hook
+```
+
+- [Agent configuration](/configuration/agent/) lists every `agent.json` field: input and output modes, worktrees, PRs, tools, and filters.
+- [Per-agent memory](/configuration/memory/) explains `MEMORY.md`.
+- [On-finish hooks](/configuration/on-finish-hooks/) explains `ON_FINISH.md`.
+
+:::tip
+The [`/create-vteam-agent`](/reference/claude-code-skills/#create-vteam-agent) Claude Code skill asks about the agent's purpose, modes, tools, memory, and hooks, then writes these files for you.
+:::
+
+Run it like any other agent:
+
+```bash
+vteam run <name>
+```

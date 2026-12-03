@@ -1,0 +1,20 @@
+---
+title: Deduplication
+description: How agents avoid reporting the same finding twice.
+---
+
+There is no separate overview file. At prompt-build time, the orchestrator lists every non-deleted task in the aven project carrying the vteam label, of every status (inbox, backlog, todo, active, done, canceled), and injects them into the agent's prompt as:
+
+```
+- [status] severity | title | files
+```
+
+Claude uses this list to avoid reporting duplicate findings. Canceling a task in aven therefore marks it as rejected (e.g. a false positive): agents see it and won't report it again.
+
+Claude returns findings as structured JSON; the orchestrator creates the actual aven tasks.
+
+:::caution[Title-based only]
+Duplicate detection relies on Claude reading existing task titles in its prompt. Similar but differently-worded findings may slip through.
+:::
+
+Agents also learn across runs through their [memory](/configuration/memory/), where facts like "this pattern was rejected because…" can live.

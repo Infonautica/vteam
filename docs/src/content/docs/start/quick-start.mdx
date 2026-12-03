@@ -1,0 +1,45 @@
+---
+title: Quick start
+description: Scaffold vteam in a project, find an issue, and get a pull request.
+---
+
+import { Steps } from '@prosefly/astro-components';
+
+<Steps>
+
+1. Scaffold the `vteam/` directory in your project (see [`vteam init`](/reference/commands/init/)):
+
+   ```bash
+   cd your-project
+   vteam init
+   ```
+
+2. Edit the [project config](/configuration/project/):
+
+   ```bash
+   $EDITOR vteam/vteam.config.json
+   ```
+
+3. Run the [improver](/agents/improver/). It finds issues and creates them as aven tasks in `inbox`:
+
+   ```bash
+   vteam run improver
+   ```
+
+4. Triage: move the findings you want fixed to `todo`:
+
+   ```bash
+   aven edit <ref> --status todo
+   ```
+
+5. Run the [coder](/agents/coder/). It picks a task, fixes it, pushes a branch, and opens a PR:
+
+   ```bash
+   vteam run coder
+   ```
+
+6. Review the PR as you would any other.
+
+</Steps>
+
+Running `vteam` with no arguments opens the [TUI](/reference/commands/tui/), the main way to drive vteam. From there you can run agents and put them [on a schedule](/guides/scheduling/) so the loop above runs without you.

@@ -1,0 +1,41 @@
+---
+title: vteam init
+description: Scaffold a vteam/ directory in the current project.
+---
+
+```bash
+vteam init
+```
+
+Scaffolds a `vteam/` directory in the current project:
+
+```
+vteam/
+├── vteam.config.json               # Project-level configuration
+├── agent.schema.json               # JSON Schema for agent.json (editor autocomplete/validation)
+├── agents/
+│   ├── improver/
+│   │   ├── agent.json              # Agent configuration
+│   │   ├── AGENT.md                # Improver prompt/personality
+│   │   └── MEMORY.md               # Memory curation strategy (rolling log)
+│   ├── security-analyst/
+│   │   ├── agent.json
+│   │   ├── AGENT.md                # Security analyst prompt/personality
+│   │   └── MEMORY.md
+│   ├── coder/
+│   │   ├── agent.json
+│   │   ├── AGENT.md                # Coder prompt/personality
+│   │   └── MEMORY.md
+│   ├── test-writer/
+│   │   ├── agent.json
+│   │   ├── AGENT.md                # Test writer prompt/personality
+│   │   └── MEMORY.md
+│   └── reviewer/
+│       ├── agent.json              # Set reviewFilter.authors to your teammates
+│       ├── AGENT.md                # Reviewer prompt/personality
+│       └── MEMORY.md
+```
+
+Sets `tasks.project` in the config to the current directory name and registers the project (see [Where vteam keeps its state](/concepts/state/)). It does not touch `.gitignore`: vteam writes nothing into the repository at runtime. Tasks live in aven, not in the repo; the real shared artifacts are the PRs that the coder creates.
+
+Will refuse to run if `vteam/` already exists.

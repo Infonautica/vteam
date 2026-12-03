@@ -1,0 +1,33 @@
+---
+title: Development
+description: Build, test, and dogfood vteam itself.
+---
+
+```bash
+just build          # go build -o dist/vteam ./cmd/vteam
+just install        # go install ./cmd/vteam (into $(go env GOBIN), usually ~/go/bin)
+just dev <args>     # go run ./cmd/vteam (e.g., just dev run improver)
+just lint           # go vet + golangci-lint
+just test           # go test -race ./...
+just cover          # statement coverage
+just clean          # rm -rf dist/
+```
+
+## Dogfooding
+
+The vteam repository has its own `vteam/` directory pointing the agents at its own code. Run `just dev run improver` to have vteam review itself.
+
+## Dependencies
+
+vteam keeps external dependencies to a minimum: `cobra` for the CLI, `bubbletea` and `lipgloss` for the TUI, and `golang.org/x/term`, `x/sync`, `x/text`. Cron parsing, config validation, and slug generation are internal packages. Tests use the standard library plus `go-cmp` and `testscript`.
+
+## This documentation site
+
+The site lives in `docs/` and is built with [Astro](https://astro.build) and the [Lotus](https://github.com/prosefly/astro-theme-lotus) theme, using [Bun](https://bun.sh):
+
+```bash
+just docs           # bun run dev in docs/
+just docs-build     # bun run build in docs/ (output in docs/dist)
+```
+
+Pages are MDX files in `docs/src/content/docs/`; the sidebar and header are configured in `docs/theme.config.json`.

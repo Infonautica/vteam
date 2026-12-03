@@ -289,6 +289,12 @@ internal/
 testdata/
 ├── golden/                       Frozen goldens captured from the old TypeScript implementation
 └── claude/                       stream-json fixtures replayed by the claude runner tests
+docs/                             User documentation site (Astro + Lotus theme, run with bun)
+├── theme.config.json             Site name, header links, sidebar (docsNav), footer
+├── src/content/docs/             One MDX page per topic: start/, guides/, agents/, configuration/, concepts/, reference/
+├── public/images/                Screenshots (README links tui-agents.png from here)
+├── interactive-mode.md           Design notes, not part of the site
+└── go-migration.md               Design notes, not part of the site
 ```
 
 ## Commands
@@ -301,6 +307,8 @@ just lint           # go vet + golangci-lint
 just test           # go test -race ./...
 just cover          # statement coverage
 just clean          # rm -rf dist/
+just docs           # docs site dev server (cd docs && bun run dev)
+just docs-build     # build the docs site into docs/dist
 ```
 
 ### CLI commands
@@ -382,9 +390,9 @@ All three must pass before any commit or PR:
 - `internal/tasks/aven_test.go` includes a round-trip test against the real `aven` binary using a temp `--db`, and the e2e scripts in `cmd/vteam/testdata/script/` run the built CLI against real `aven` and `git`. Both are skipped when `aven` is not installed. The e2e harness points `HOME` and `VTEAM_STATE_DIR` into the script's work directory (`$STATE` in scripts). Tests never touch the real state root: unit tests pass state directories (`statedir.OpenIn` with a temp root) instead of calling `statedir.Open`.
 - `testdata/golden/*.json` pin byte-exact prompts, log formatting, validation messages, and cron results from the old TypeScript implementation. Treat them as frozen; when behavior changes on purpose, edit the golden and the code together.
 
-## Keeping CLAUDE.md and README.md current
+## Keeping CLAUDE.md and the docs site current
 
-This file is the primary source of truth for how Claude understands vteam. `README.md` is the public-facing documentation for users. When you make changes that alter vteam's behavior, update the relevant sections of both files in the same commit. Specifically:
+This file is the primary source of truth for how Claude understands vteam. The user-facing documentation is the site in `docs/` (MDX pages under `docs/src/content/docs/`); `README.md` only has the intro, install, quick start, and links to those pages. When you make changes that alter vteam's behavior, update the relevant sections of this file and the matching docs pages in the same commit (and README.md if the change touches its intro, install, or quick start). A new page must be added to `docsNav` in `docs/theme.config.json`, and `just docs-build` must pass. Specifically:
 
 - **New or removed CLI commands** — update Commands and project structure
 - **New or changed `agent.json` fields** — update Agent configuration
@@ -396,7 +404,7 @@ This file is the primary source of truth for how Claude understands vteam. `READ
 
 - **Changes to `agent.json` fields, output schema, or orchestrator behavior** — update the `create-vteam-agent` skill (`skills/create-vteam-agent/SKILL.md`) so it generates correct agents, and the `vteam` knowledge skill (`skills/vteam/SKILL.md`) so its context stays accurate
 
-Do not update CLAUDE.md or README.md for internal refactors that don't change external behavior, test additions, or bug fixes that don't alter documented behavior.
+Do not update CLAUDE.md or the docs for internal refactors that don't change external behavior, test additions, or bug fixes that don't alter documented behavior.
 
 ## Dogfooding
 

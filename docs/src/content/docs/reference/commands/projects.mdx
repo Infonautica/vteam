@@ -1,0 +1,13 @@
+---
+title: vteam projects
+description: List and prune the vteam projects registered on this machine.
+---
+
+```bash
+vteam projects
+vteam projects prune
+```
+
+Lists the vteam projects registered on this machine, each with its repository and [state directory](/concepts/state/). It flags projects whose repository is gone, and projects whose `tasks.project` changed (their state moves on the next vteam command in that repository, unless another repository already uses the new name).
+
+`vteam projects prune` forgets the projects whose repository is gone and deletes their state directories, including their logs and memory.

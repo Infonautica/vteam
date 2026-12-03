@@ -1,0 +1,26 @@
+---
+title: Improver
+description: Scans the codebase and reports one finding per run for you to triage.
+---
+
+- Read-only: scans the codebase, never modifies any files
+- Returns findings as structured JSON; the orchestrator creates them as aven tasks in `inbox` for human triage
+- Does not use a worktree or commit; findings stay local until the coder acts on them
+- Limited to 1 finding per run (configurable in the `AGENT.md` prompt)
+- Prioritizes severity: security bugs > performance > code quality
+- Default cron: on the hour (`0 * * * *`)
+
+## What a run does
+
+```bash
+vteam run improver
+```
+
+1. Acquires an advisory lock (`locks/improver.lock` in the project's [state directory](/concepts/state/))
+2. Reads the agent prompt from `vteam/agents/improver/AGENT.md`
+3. Lists all vteam-labelled tasks in the aven project (every status) and injects them into the prompt so Claude knows what's already been found
+4. Spawns `claude -p`; Claude scans the codebase and returns findings as structured JSON
+5. The orchestrator creates an aven task (status `inbox`) from each finding via `aven add`. Findings wait in inbox until a human [moves them to `todo`](/guides/routing/)
+6. Releases the lock
+
+Claude is read-only: it scans and reports. The orchestrator owns all file creation.

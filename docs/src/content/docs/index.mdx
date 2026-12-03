@@ -1,0 +1,35 @@
+---
+title: vteam
+description: A virtual development team of Claude Code agents that review your codebase and fix what they find.
+template: splash
+pagefind: false
+sidebar:
+  hidden: true
+hero:
+  title: Your codebase improves while you're away
+  tagline: vteam runs Claude Code agents on a schedule. They find issues, open pull requests with fixes, and review your teammates' code. You triage findings and review PRs.
+  actions:
+    - text: Get started
+      link: /start/quick-start/
+      variant: primary
+      icon: lucide:rocket
+    - text: How it works
+      link: /start/overview/
+      variant: secondary
+      icon: lucide:workflow
+---
+
+![The vteam TUI on the Agents tab, showing a merge-ensurer run log](/images/tui-agents.png)
+
+## Philosophy
+
+1. **The codebase improves even when you are not looking.** Agents run on cron, find issues, and fix them without anyone at the keyboard.
+2. **Agents keep learning.** Memory, task notes, and review threads carry what earlier runs learned into the next one.
+3. **Humans have points of intervention.** You triage findings from inbox to todo and review every pull request before it merges.
+
+## What you get
+
+- **Five default agents**: an [improver](/agents/improver/) and a [security analyst](/agents/security-analyst/) that find issues, a [coder](/agents/coder/) that fixes them, a [test writer](/agents/test-writer/), and a [reviewer](/agents/reviewer/) for your teammates' PRs.
+- **A task queue in [aven](/concepts/aven-tasks/)**, so findings wait for your triage and nothing lands in the repository.
+- **Isolated git worktrees** for every change, with branches and pull requests on GitHub or GitLab.
+- **A [terminal UI](/reference/commands/tui/)** to run agents, enable crons, follow logs, and see what needs you.

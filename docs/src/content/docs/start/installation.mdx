@@ -1,0 +1,39 @@
+---
+title: Installation
+description: Prerequisites and how to install the vteam binary.
+---
+
+## Prerequisites
+
+- **Go** 1.27+ (to install from source)
+- **Claude Code** CLI: `claude` must be on your PATH ([install guide](https://docs.anthropic.com/en/docs/claude-code/getting-started))
+- **Git**: the project must be a git repository
+- **aven**: the local-first task manager CLI. `aven` must be installed and on your PATH; vteam stores all tasks in it.
+- **`gh`** (GitHub CLI) or **`glab`** (GitLab CLI): required for automatic pull request creation. Without it, branches are pushed but PRs must be created manually.
+- **workmux** and **tmux**: only for [interactive runs](/guides/interactive-mode/).
+
+| Tool     | Required   | Purpose                                  |
+| -------- | ---------- | ---------------------------------------- |
+| `claude` | Yes        | Claude Code CLI, all agent intelligence  |
+| `git`    | Yes        | Worktree management, branch operations   |
+| `aven`   | Yes        | Task storage and lifecycle               |
+| `gh`     | For GitHub | Pull request creation (`gh pr create`)   |
+| `glab`   | For GitLab | Pull request creation (`glab mr create`) |
+
+## Install
+
+```bash
+go install github.com/leodnlv/vteam/cmd/vteam@latest
+```
+
+Or from a checkout:
+
+```bash
+git clone git@github.com:leodnlv/vteam.git
+cd vteam
+just install        # installs vteam into $(go env GOBIN), usually ~/go/bin; put that on your PATH
+```
+
+## Claude Code skills
+
+Run `vteam skill install` from the root of a checkout: it symlinks the `skills/` directory there into `~/.claude/skills/`, so keep the clone if you want the skills. See [Claude Code skills](/reference/claude-code-skills/).

@@ -1,0 +1,15 @@
+---
+title: Security analyst
+description: Scans for one security finding per run and reports it for triage.
+---
+
+- Read-only: scans for one security finding per run and returns it as an aven task in `inbox`, like the [improver](/agents/improver/)
+- Covers vulnerable and outdated dependencies, injection (SQL/NoSQL, command, path traversal, SSRF, XSS, prototype pollution), data leaks (secrets, logs, over-broad responses), missing mechanisms (validation, authorization, rate limiting, security headers), and shared security utilities
+- May run `npm`/`pnpm`/`yarn` `audit`, `outdated`, `ls`, and `npm view` to check dependencies; `audit fix` is disallowed
+- Its [memory](/configuration/memory/) tracks reviewed attack surfaces, the security mechanisms the project already has, and accepted risks, so it rotates through the codebase instead of re-reporting
+- Its findings are routed to the [coder](/agents/coder/) (`found-by: security-analyst`)
+- Default cron: every 4 hours at quarter past (`15 */4 * * *`)
+
+```bash
+vteam run security-analyst --focus "file upload endpoints"
+```

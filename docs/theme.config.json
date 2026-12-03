@@ -1,0 +1,116 @@
+{
+  "$schema": "./node_modules/@prosefly/astro-theme-lotus/src/schema.json",
+  "name": "vteam",
+  "description": "A virtual development team of Claude Code agents that review your codebase and fix what they find.",
+  "favicon": "/favicon.svg",
+  "docsBase": "/",
+  "siteNav": [
+    { "label": "Docs", "href": "/start/overview/" },
+    { "label": "Agents", "href": "/agents/" },
+    { "label": "Reference", "href": "/reference/commands/" }
+  ],
+  "socials": [
+    { "label": "GitHub", "href": "https://github.com/leodnlv/vteam", "external": true, "icon": "github" }
+  ],
+  "search": { "provider": "local" },
+  "source": { "github": "leodnlv/vteam", "branch": "main" },
+  "editLink": { "pattern": "https://github.com/leodnlv/vteam/edit/{branch}/docs/{path}" },
+  "docsNav": [
+    {
+      "label": "Start Here",
+      "icon": "lucide:rocket",
+      "items": ["start/overview", "start/installation", "start/quick-start"]
+    },
+    {
+      "label": "Guides",
+      "icon": "lucide:book-open",
+      "items": [
+        "guides/scheduling",
+        "guides/routing",
+        "guides/review-follow-ups",
+        "guides/interactive-mode",
+        "guides/logs",
+        "guides/stopping-a-run"
+      ]
+    },
+    {
+      "label": "Agents",
+      "icon": "lucide:bot",
+      "items": [
+        "agents",
+        "agents/improver",
+        "agents/security-analyst",
+        "agents/coder",
+        "agents/test-writer",
+        "agents/reviewer",
+        "agents/custom-agents"
+      ]
+    },
+    {
+      "label": "Configuration",
+      "icon": "lucide:settings",
+      "items": [
+        "configuration/project",
+        "configuration/agent",
+        "configuration/memory",
+        "configuration/on-finish-hooks",
+        "configuration/notifications"
+      ]
+    },
+    {
+      "label": "Concepts",
+      "icon": "lucide:boxes",
+      "items": [
+        "concepts/task-lifecycle",
+        "concepts/aven-tasks",
+        "concepts/deduplication",
+        "concepts/state",
+        "concepts/locking-and-worktrees"
+      ]
+    },
+    {
+      "label": "Reference",
+      "icon": "lucide:terminal",
+      "items": [
+        "reference/commands",
+        "reference/commands/init",
+        "reference/commands/run",
+        "reference/commands/cron",
+        "reference/commands/ensure-merge",
+        "reference/commands/status",
+        "reference/commands/projects",
+        "reference/commands/tui",
+        "reference/commands/clean",
+        "reference/commands/skill",
+        "reference/claude-code-skills",
+        "reference/limitations"
+      ]
+    },
+    {
+      "label": "Contributing",
+      "icon": "lucide:git-pull-request",
+      "items": ["development"]
+    }
+  ],
+  "footer": {
+    "copyright": "MIT License © 2026 Leonid Danilov.",
+    "sections": [
+      {
+        "title": "vteam",
+        "links": [
+          { "label": "Overview", "href": "/start/overview/" },
+          { "label": "Quick start", "href": "/start/quick-start/" },
+          { "label": "Source", "href": "https://github.com/leodnlv/vteam", "external": true }
+        ]
+      },
+      {
+        "title": "Built with",
+        "links": [
+          { "label": "Claude Code", "href": "https://docs.anthropic.com/en/docs/claude-code", "external": true },
+          { "label": "Astro", "href": "https://astro.build", "external": true },
+          { "label": "Lotus theme", "href": "https://github.com/prosefly/astro-theme-lotus", "external": true }
+        ]
+      }
+    ]
+  }
+}

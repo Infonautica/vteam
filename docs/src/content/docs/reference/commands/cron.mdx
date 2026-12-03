@@ -1,0 +1,16 @@
+---
+title: vteam cron
+description: Enable and disable agent crons, and start the scheduler.
+---
+
+```bash
+vteam cron enable <agent> [expr]   # enable an agent's (or merge-ensurer's) cron; expr defaults to agent.json's cron
+vteam cron disable <agent>         # disable it
+vteam cron start                   # start the one scheduler for the enabled crons of every project (foreground)
+```
+
+Use `merge-ensurer` as the agent name to schedule [`vteam ensure-merge`](/reference/commands/ensure-merge/); its default pattern is `mergeEnsurer.cron`.
+
+`vteam cron start` refuses to start while another scheduler's pid in `~/.local/state/vteam/scheduler/cron.pid` is alive. Stop it with Ctrl+C.
+
+See [Running on a schedule](/guides/scheduling/) for how the scheduler behaves and the cron expression syntax. Scheduler state shows in [`vteam status`](/reference/commands/status/).

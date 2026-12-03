@@ -1,0 +1,30 @@
+---
+title: Default agents
+description: The five agents vteam init scaffolds and how they fit together.
+---
+
+vteam ships with five default agents. [`vteam init`](/reference/commands/init/) scaffolds each of them into `vteam/agents/<name>/`.
+
+| Agent | What it does | Input | Output |
+| --- | --- | --- | --- |
+| [Improver](/agents/improver/) | Finds one code-quality, performance, or security issue per run | none | an aven task in `inbox` |
+| [Security analyst](/agents/security-analyst/) | Finds one security issue per run | none | an aven task in `inbox` |
+| [Coder](/agents/coder/) | Fixes one task per run | the `todo` queue | a branch and a PR |
+| [Test writer](/agents/test-writer/) | Adds tests for one under-tested function or feature | none | a branch and a PR |
+| [Reviewer](/agents/reviewer/) | Reviews one teammate's open PR | open PRs | a comment-only review |
+
+Their `agent.json` files come with default cron patterns, which run once you enable them (see [Running on a schedule](/guides/scheduling/)). The [merge ensurer](/reference/commands/ensure-merge/) is not an agent but runs alongside them.
+
+Add your own by creating `vteam/agents/<name>/AGENT.md`; see [Custom agents](/agents/custom-agents/).
+
+## Unified output
+
+All agents return a unified JSON output (`AgentOutput`):
+
+```
+{ status, summary, content?, filesChanged?, commitMessage?, blockerReason?, memoryUpdate?, memoryFacts?, threadReplies? }
+```
+
+The orchestrator validates it, creates aven tasks from `content` when its type is `"task"`, posts it as a PR review when its type is `"review"`, commits from `commitMessage` when present, and passes `content` through to [on-finish hooks](/configuration/on-finish-hooks/). vteam passes the output schema to `claude --json-schema`, so Claude Code itself rejects a final answer that is not valid output.
+
+All agents except `input: "review"` ones receive existing task titles in their prompt, giving them full context of past and present work (see [Deduplication](/concepts/deduplication/)).

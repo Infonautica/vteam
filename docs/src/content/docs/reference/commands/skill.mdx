@@ -1,0 +1,24 @@
+---
+title: vteam skill
+description: Install or remove vteam's Claude Code skills.
+---
+
+## `vteam skill install`
+
+```bash
+vteam skill install
+```
+
+Symlinks all Claude Code skills from the project's `skills/` directory into `~/.claude/skills/`, making them available globally. Each subdirectory of `skills/` that contains a `SKILL.md` file is treated as a skill. Run it from the root of a vteam checkout.
+
+Idempotent: re-running updates stale symlinks and skips already-installed ones.
+
+## `vteam skill uninstall`
+
+```bash
+vteam skill uninstall
+```
+
+Removes the symlinks created by `vteam skill install`. Only removes symlinks; the source files in the repo are untouched.
+
+See [Claude Code skills](/reference/claude-code-skills/) for what each skill does.

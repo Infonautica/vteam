@@ -1,0 +1,71 @@
+---
+title: vteam (TUI)
+description: The full-screen, keyboard-driven view for running and watching agents.
+---
+
+Running `vteam` with no arguments inside a project opens a full-screen, keyboard-driven view with four tabs, starting on Agents. Outside a terminal, or in a directory without `vteam/`, it prints help instead.
+
+![The vteam TUI on the Agents tab, showing a merge-ensurer run log](/images/tui-agents.png)
+
+The top-right corner shows the aven project, task label, and git branch.
+
+## Agents
+
+A sidebar of your agents (plus the merge ensurer) with a live/idle marker and details for the selected one, next to its newest run log. The log pane follows the log while the agent runs; scroll up to pause, `G` to follow again. `p` / `n` step to the previous / next run, and the `run i/n` counter in the title turns yellow when you are looking at an older run. `w` toggles line wrap.
+
+### Running agents from the TUI
+
+`space` (or `a`) opens an action menu for the selected agent: run once, stop its run, run on cron or edit its cron, stop its cron, start the scheduler, open the log. Each action also has its own key (`r`, `x`, `c`, `s`, `S`).
+
+- **Run once** opens a dialog that summarizes the run, one row per setting, each with its own key, then starts `vteam run <agent>` in the background on `⏎` (`esc` cancels).
+  - `f` edits an optional, multiline focus passed as `--focus` (`⏎` saves, `shift+⏎` or `alt+⏎`/`ctrl+j` adds a line, `esc` discards).
+  - `i` toggles **interactive**, which passes `--interactive` (see [Interactive mode](/guides/interactive-mode/)).
+  - For an agent with `input: "task"`, the task row shows which task the run takes, and `t` opens a task list: the ready tasks routed to the agent in pick order, with retry-exhausted ones and PR follow-ups marked and details of the highlighted one. Type to filter, `↑`/`↓` to move, `⏎` to choose; the chosen task is passed as `--task`. The first row, **Auto**, keeps the usual pick.
+
+  The run keeps going after you quit the TUI.
+- **Stop run** asks before stopping the selected agent's run (see [Stopping a run](/guides/stopping-a-run/)). For an agent with a worktree, choose with `j` / `k` between removing the worktree and keeping it for inspection.
+- **Run on cron** opens a dialog prefilled with the enabled pattern, or else the `agent.json` default. As you type it shows the schedule in words, the next three fire times, or the parse error. `tab` toggles saving the pattern as the default in `agent.json` (`vteam.config.json` for the merge ensurer). Confirming enables the cron and, if no scheduler is running, starts one in the background (see [Running on a schedule](/guides/scheduling/)).
+- **Cron markers**: an agent on cron shows `◷` in the sidebar, its pattern and next run in the details, and a line above its log. All three turn yellow with "paused" when the scheduler is not running.
+
+## Overview
+
+The [`vteam status --all`](/reference/commands/status/#--all) view of every registered project, refreshed every 2 seconds. A refresh starts only after the previous one finishes, so large aven projects refresh less often instead of piling up work. If a refresh fails, the last good view stays and the error appears in the footer.
+
+Below the status, pipeline stats cover the last 7 days (`t` switches to 24 hours), for all projects together:
+
+- **Tasks created**: where the window's tasks are now (merged, PR open, todo, inbox, PR closed, …), one bar per agent that found them.
+- **Activity**: tasks created, picked, PRs opened, PRs sent back or closed, and interactive sessions, with a sparkline over the window.
+- **Lead time**: median and p90 from a task's creation to its first PR and from a pick to the push, plus how long inbox tasks and open PRs have been waiting.
+
+vteam records no triage or merge times, so those don't appear.
+
+Press `c` to clean up the current project's abandoned interactive sessions (see [Interactive mode](/guides/interactive-mode/)).
+
+## Info
+
+The project, `vteam.config.json`, whether the scheduler is running, and each agent's settings, including the tools it is allowed.
+
+## About
+
+What vteam is, its philosophy, the author, and the license.
+
+## Keys
+
+| Keys | Action |
+|---|---|
+| `1` `2` `3` `4` | switch tabs |
+| `j` `k` / `↓` `↑` | scroll; in the Agents sidebar, select an agent |
+| `ctrl+d` `ctrl+u` / `pgdown` `pgup` | half page down / up |
+| `gg` / `G` | top / bottom |
+| `tab` `shift+tab` | Agents tab: switch focus between the sidebar and the log |
+| `l` `enter` `→` / `h` `esc` `←` | Agents tab: focus the log / the sidebar |
+| `p` / `n` | Agents tab: previous (older) / next (newer) run |
+| `f` / `w` | Agents tab: toggle follow / line wrap |
+| `space` `a` | Agents tab: action menu for the selected agent |
+| `r` / `x` / `c` / `s` / `S` | Agents tab: run once / stop its run / run on cron or edit its cron / stop its cron / start the scheduler |
+| `t` / `c` | Overview tab: switch the pipeline window (7d / 24h) / clean up abandoned interactive sessions |
+| `ctrl+r` | refresh now |
+| `?` | help |
+| `q` `ctrl+c` | quit |
+
+The mouse wheel scrolls too. Because the TUI captures the mouse, selecting text in your terminal needs a modifier (Shift in most terminals, Option in iTerm2 and Terminal.app).
