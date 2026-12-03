@@ -568,3 +568,22 @@ func TestLoadReportsUnreadableFiles(t *testing.T) {
 		t.Error("directory accepted as agent.json")
 	}
 }
+
+func TestResolveAgentRejectsInvalidNames(t *testing.T) {
+	cwd := t.TempDir()
+	outside := filepath.Join(cwd, "vteam", "x")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "AGENT.md"), []byte("prompt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(AgentsDir(cwd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../x", "a/b", "..", ".", "", "a/../b", ".hidden", "Upper", strings.Repeat("a", 65)} {
+		if _, err := ResolveAgent(name, cwd); err == nil || !strings.Contains(err.Error(), "invalid agent name") {
+			t.Errorf("ResolveAgent(%q) error = %v, want invalid agent name", name, err)
+		}
+	}
+}
