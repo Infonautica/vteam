@@ -120,6 +120,29 @@ func TestCodeReview(t *testing.T) {
 		}
 	})
 
+	t.Run("skips a PR whose diff cannot be fetched and reviews the next one", func(t *testing.T) {
+		h := setupReview(t, nil)
+		h.platform.diffErrs = map[int]error{1: errors.New("HTTP 406: diff exceeded the maximum number of lines")}
+		h.claude.thenText(reviewOutput("completed"))
+		h.mustRun()
+		requireContains(t, h.prompt(0).UserPrompt, "Number: #3")
+		requireContains(t, h.out.String(), "skipping PR #1")
+		if len(h.platform.reviews) != 1 || h.platform.reviews[0].Number != 3 {
+			t.Errorf("reviews = %+v", h.platform.reviews)
+		}
+	})
+
+	t.Run("fails when every candidate fails to prepare", func(t *testing.T) {
+		h := setupReview(t, nil)
+		h.platform.diffErrs = map[int]error{1: errors.New("too big"), 3: errors.New("too big")}
+		if err := h.run("test-agent", ""); err == nil {
+			t.Fatal("expected an error")
+		}
+		if len(h.claude.Calls()) != 0 {
+			t.Error("agent ran")
+		}
+	})
+
 	t.Run("does nothing when every matching PR is reviewed", func(t *testing.T) {
 		h := setupReview(t, obj{"reviewFilter": obj{"authors": []string{"amy"}}})
 		h.platform.bodies = map[int][]string{1: {review.Marker("test-agent", "a1a1a1a1a1")}}
