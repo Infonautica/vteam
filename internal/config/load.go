@@ -30,9 +30,17 @@ type GitHubApp struct {
 	PrivateKey string `json:"privateKey"`
 }
 
-// Identity is someone other than the user's own gh login that an agent pushes, commits, and talks to the platform as.
+// GitLabToken is a GitLab access token (project, group, service account, or personal) that vteam uses as is.
+// TokenFile is the path of the file holding it, resolved like GitHubApp.PrivateKey.
+type GitLabToken struct {
+	TokenFile string `json:"tokenFile"`
+}
+
+// Identity is someone other than the user's own gh/glab login that an agent pushes, commits, and talks to the
+// platform as. Exactly one of GitHub and GitLab is set.
 type Identity struct {
-	GitHub *GitHubApp `json:"github"`
+	GitHub *GitHubApp   `json:"github,omitempty"`
+	GitLab *GitLabToken `json:"gitlab,omitempty"`
 }
 
 type Config struct {
@@ -70,8 +78,13 @@ var githubAppRules = []rule{
 	{key: "privateKey", requiredType: "string", check: str(1)},
 }
 
+var gitlabTokenRules = []rule{
+	{key: "tokenFile", requiredType: "string", check: str(1)},
+}
+
 var identityRules = []rule{
-	{key: "github", requiredType: "object", check: func(c *checker, p []string, v any) { c.object(p, v, true, githubAppRules) }},
+	{key: "github", check: func(c *checker, p []string, v any) { c.object(p, v, true, githubAppRules) }},
+	{key: "gitlab", check: func(c *checker, p []string, v any) { c.object(p, v, true, gitlabTokenRules) }},
 }
 
 func checkIdentities(c *checker, path []string, v any) {
@@ -84,7 +97,9 @@ func checkIdentities(c *checker, path []string, v any) {
 			c.add(path, "Invalid key in record")
 			continue
 		}
-		c.object(at(path, name), obj[name], true, identityRules)
+		if c.object(at(path, name), obj[name], true, identityRules) {
+			c.exactlyOne(at(path, name), obj[name], "github", "gitlab")
+		}
 	}
 }
 

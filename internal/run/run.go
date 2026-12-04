@@ -88,11 +88,11 @@ func NewDeps(cwd, state string, cfg *config.Config, logger *log.Logger, agent *c
 	var runner execx.Runner = execx.OS{}
 	var id Identity
 	if agent.Identity != "" {
-		app, err := githubApp(cfg, agent, cwd)
+		account, err := newAccount(cfg, agent, cwd)
 		if err != nil {
 			return Deps{}, err
 		}
-		runner, id = identity.Runner{Inner: runner, App: app}, app
+		runner, id = identity.Runner{Inner: runner, Account: account}, account
 	}
 	gitClient := git.New(logger)
 	gitClient.Exec = runner
@@ -117,19 +117,27 @@ func NewDeps(cwd, state string, cfg *config.Config, logger *log.Logger, agent *c
 	}, nil
 }
 
-func githubApp(cfg *config.Config, agent *config.Agent, cwd string) (*identity.GitHubApp, error) {
+func newAccount(cfg *config.Config, agent *config.Agent, cwd string) (identity.Account, error) {
 	id, ok := cfg.Identities[agent.Identity]
 	if !ok {
 		return nil, fmt.Errorf("agent %s: identity %q is not in vteam.config.json's identities", agent.Name, agent.Identity)
 	}
-	if cfg.Platform == model.GitLab {
+	var account identity.Account
+	var err error
+	switch {
+	case id.GitHub != nil && cfg.Platform == model.GitLab:
 		return nil, fmt.Errorf("agent %s: identity %q is a GitHub App, but the platform is gitlab", agent.Name, agent.Identity)
+	case id.GitLab != nil && cfg.Platform == model.GitHub:
+		return nil, fmt.Errorf("agent %s: identity %q is a GitLab token, but the platform is github", agent.Name, agent.Identity)
+	case id.GitHub != nil:
+		account, err = identity.NewGitHubApp(*id.GitHub, cwd, execx.OS{})
+	default:
+		account, err = identity.NewGitLabToken(*id.GitLab, cwd, execx.OS{})
 	}
-	app, err := identity.NewGitHubApp(*id.GitHub, cwd, execx.OS{})
 	if err != nil {
 		return nil, fmt.Errorf("agent %s: identity %q: %w", agent.Name, agent.Identity, err)
 	}
-	return app, nil
+	return account, nil
 }
 
 // ErrFailed means the run failed and the failure was already reported in the run output.

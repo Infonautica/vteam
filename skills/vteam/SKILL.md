@@ -95,11 +95,13 @@ vteam/
 | `tasks.workspace`  | Optional. aven workspace, passed as `--workspace` to every `aven` call                  |
 | `mergeEnsurer.cron` | Optional. Default cron pattern for `vteam ensure-merge` once its cron is enabled     |
 | `mergeEnsurer.label` | Default `"vteam:changes-requested"`. PR label a human adds to approve review feedback; the ensurer reopens the task and removes it |
-| `identities` | Optional. Named accounts agents act as instead of the user: `{ "bot": { "github": { "appId": 123456, "privateKey": "~/.config/vteam/bot.pem" } } }` (a GitHub App; `privateKey` is a path, `~` and project-relative allowed). Strict keys. GitHub only for now |
+| `identities` | Optional. Named accounts agents act as instead of the user: `{ "bot": { "github": { "appId": 123456, "privateKey": "~/.config/vteam/bot.pem" } } }` (a GitHub App; `privateKey` is a path, `~` and project-relative allowed), or `{ "bot": { "gitlab": { "tokenFile": "~/.config/vteam/bot.token" } } }` (a GitLab access token; `tokenFile` is a path like `privateKey`). Strict keys; exactly one of `github`/`gitlab` |
 
-### Bot identity (GitHub App)
+### Bot identity (GitHub App or GitLab access token)
 
 An agent with `"identity": "<name>"` runs every `gh` call with the app's installation token (`GH_TOKEN`), pushes (and `ls-remote`s) over HTTPS with the token in an `http.extraheader` passed through `GIT_CONFIG_*` env vars (credential helpers off, origin rewritten with `url.<https>.insteadOf`, so SSH origins work), and authors vteam's commits as `<slug>[bot]` with its noreply email. Fetches and worktree creation use the user's own credentials. The token lives only in those subprocesses' environment: never in args, logs, or the `claude` process. Tokens are minted lazily for the origin repository (installation found with `GET /repos/{owner}/{repo}/installation`) and renewed 5 minutes before they expire. Each run checks the identity after taking its lock and logs `acting as <slug>[bot]`; a broken setup fails before a task is claimed. The user creates the app in the GitHub UI (webhook off; Contents, Pull requests, Issues read/write; Workflows if agents touch `.github/workflows/`), downloads a private key, and installs it on the repository. Use it for agents that open PRs (coder, test-writer) so the user can approve them; point the reviewer's `reviewFilter.authors` at `<slug>[bot]`.
+
+On GitLab the identity is an access token used as is (GitLab "Applications" are OAuth clients that act as whoever authorizes them, so they give no bot): a project or group access token (Settings → Access tokens; creates a bot user named after the token; role Developer; scopes `api` + `write_repository`) or a service account's token. `glab` gets `GITLAB_TOKEN`, pushes use the same HTTPS header trick with user `oauth2`, commits are authored with the token user's name and commit email. Each run checks `GET /user`, the token's scopes (`api` required) and access to the project, and logs `acting as <username>`, with a reminder in the last 14 days before the token expires: tokens are rotated by hand. Point the reviewer's `reviewFilter.authors` at the bot's username (e.g. `project_12_bot_<hash>`).
 
 ## Agent configuration (agent.json)
 
@@ -132,7 +134,7 @@ All fields are optional.
   "disallowedTools": [],                     // Claude Code tools the agent may NOT use
   "memory": { "model": "haiku" },            // curation agent: model, allowedTools, disallowedTools, maxLines (requires MEMORY.md)
   "onFinish": { "model": "haiku", "allowedTools": ["mcp__slack__send_message"] }, // hook: same keys (requires ON_FINISH.md)
-  "identity": "bot"                          // act as an identity from vteam.config.json's identities (a GitHub App) instead of the user's gh login
+  "identity": "bot"                          // act as an identity from vteam.config.json's identities (GitHub App or GitLab token) instead of the user's gh/glab login
 }
 ```
 

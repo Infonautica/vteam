@@ -132,7 +132,7 @@ func TestGitHubAppBot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Bot{Login: "vteam-bot[bot]", Email: "9001+vteam-bot[bot]@users.noreply.github.com"}
+	want := Bot{Login: "vteam-bot[bot]", Name: "vteam-bot[bot]", Email: "9001+vteam-bot[bot]@users.noreply.github.com"}
 	if bot != want {
 		t.Errorf("bot = %+v, want %+v", bot, want)
 	}
@@ -181,7 +181,7 @@ func TestGitHubAppNotInstalled(t *testing.T) {
 func TestRunnerEnv(t *testing.T) {
 	app, _, _ := newApp(t, "work:acme/app.git")
 	inner := &execx.Fake{}
-	r := Runner{Inner: inner, App: app}
+	r := Runner{Inner: inner, Account: app}
 	for _, c := range []execx.Cmd{
 		{Name: "gh", Args: []string{"pr", "create"}},
 		{Name: "git", Args: []string{"push", "--force-with-lease=refs/heads/b:", "origin", "HEAD:refs/heads/b"}},
@@ -225,7 +225,7 @@ func TestRunnerReportsSetupFailure(t *testing.T) {
 	app, fake, _ := newApp(t, "git@github.com:acme/app.git")
 	fake.missing = true
 	inner := &execx.Fake{}
-	_, err := Runner{Inner: inner, App: app}.Run(t.Context(), execx.Cmd{Name: "gh", Args: []string{"pr", "list"}})
+	_, err := Runner{Inner: inner, Account: app}.Run(t.Context(), execx.Cmd{Name: "gh", Args: []string{"pr", "list"}})
 	if err == nil || !strings.Contains(err.Error(), "gh pr list: act as the GitHub App: GitHub App 42 is not installed") {
 		t.Fatalf("err = %v", err)
 	}

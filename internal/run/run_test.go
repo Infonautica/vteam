@@ -1414,8 +1414,13 @@ func TestIdentity(t *testing.T) {
 func TestNewDepsIdentity(t *testing.T) {
 	cwd := t.TempDir()
 	cfg := &config.Config{Platform: model.GitHub, Identities: map[string]config.Identity{
-		"bot": {GitHub: &config.GitHubApp{AppID: 1, PrivateKey: "missing.pem"}},
+		"bot":    {GitHub: &config.GitHubApp{AppID: 1, PrivateKey: "missing.pem"}},
+		"lab":    {GitLab: &config.GitLabToken{TokenFile: "missing.token"}},
+		"lab-ok": {GitLab: &config.GitLabToken{TokenFile: "bot.token"}},
 	}}
+	if err := os.WriteFile(filepath.Join(cwd, "bot.token"), []byte("glpat-x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	logger := log.New(io.Discard, io.Discard)
 	for name, c := range map[string]struct {
 		identity string
@@ -1426,6 +1431,9 @@ func TestNewDepsIdentity(t *testing.T) {
 		"unknown name":    {identity: "robot", err: `agent a: identity "robot" is not in vteam.config.json's identities`},
 		"gitlab platform": {identity: "bot", platform: model.GitLab, err: `identity "bot" is a GitHub App, but the platform is gitlab`},
 		"missing key":     {identity: "bot", err: `agent a: identity "bot": read the GitHub App private key`},
+		"github platform": {identity: "lab", err: `identity "lab" is a GitLab token, but the platform is github`},
+		"missing token":   {identity: "lab", platform: model.GitLab, err: `agent a: identity "lab": read the GitLab token`},
+		"gitlab token":    {identity: "lab-ok", platform: model.GitLab},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := *cfg
@@ -1434,7 +1442,7 @@ func TestNewDepsIdentity(t *testing.T) {
 			}
 			deps, err := NewDeps(cwd, t.TempDir(), &cfg, logger, &config.Agent{Name: "a", Identity: c.identity})
 			if c.err == "" {
-				if err != nil || deps.Identity != nil {
+				if err != nil || (deps.Identity != nil) != (c.identity != "") {
 					t.Fatalf("err = %v, identity = %v", err, deps.Identity)
 				}
 				return

@@ -571,9 +571,11 @@ func TestLoadReportsUnreadableFiles(t *testing.T) {
 
 func TestParseConfigIdentityIssues(t *testing.T) {
 	doc := obj{"baseBranch": "main", "tasks": obj{"maxRetries": 3.0, "project": "p"}, "identities": obj{
-		"bot":  obj{"github": obj{"appId": 1.5, "privateKy": "k.pem"}},
-		"lab":  obj{"gitlab": obj{}},
-		"none": "x",
+		"bot":   obj{"github": obj{"appId": 1.5, "privateKy": "k.pem"}},
+		"lab":   obj{"gitlab": obj{}},
+		"both":  obj{"github": obj{"appId": 1.0, "privateKey": "k.pem"}, "gitlab": obj{"tokenFile": "t", "tokenEnv": "T"}},
+		"empty": obj{},
+		"none":  "x",
 	}}
 	_, issues := ParseConfig(doc)
 	var got []string
@@ -584,8 +586,10 @@ func TestParseConfigIdentityIssues(t *testing.T) {
 		"identities.bot.github.appId: Invalid input: expected int, received number",
 		"identities.bot.github.privateKey: Invalid input: expected string, received undefined",
 		`identities.bot.github: Unrecognized key: "privateKy"`,
-		"identities.lab.github: Invalid input: expected object, received undefined",
-		`identities.lab: Unrecognized key: "gitlab"`,
+		`identities.both.gitlab: Unrecognized key: "tokenEnv"`,
+		"identities.both: Invalid input: expected exactly one of github, gitlab",
+		"identities.empty: Invalid input: expected exactly one of github, gitlab",
+		"identities.lab.gitlab.tokenFile: Invalid input: expected string, received undefined",
 		"identities.none: Invalid input: expected object, received string",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {

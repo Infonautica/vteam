@@ -1,5 +1,6 @@
-// Package identity lets an agent act as a GitHub App instead of the user: it mints the app's installation tokens and
-// hands them to gh and git through the environment, never through arguments, which end up in logs and error messages.
+// Package identity lets an agent act as a GitHub App or a GitLab access token's user instead of the user: it hands
+// the token to gh, glab, and git through the environment, never through arguments, which end up in logs and error
+// messages.
 package identity
 
 import (
@@ -33,9 +34,11 @@ import (
 // renewBefore is how long before it expires a cached installation token is replaced. Tokens last an hour.
 const renewBefore = 5 * time.Minute
 
-// Bot is the GitHub user a GitHub App acts as, e.g. "vteam-bot[bot]".
+// Bot is the user an identity acts as, e.g. GitHub's "vteam-bot[bot]" or a GitLab project bot.
 type Bot struct {
 	Login string
+	// Name is the commit author name.
+	Name  string
 	Email string
 }
 
@@ -279,7 +282,7 @@ func (a *GitHubApp) Bot(ctx context.Context) (Bot, error) {
 		return Bot{}, err
 	}
 	noreplyHost := "users.noreply." + a.origin.Host
-	a.bot = Bot{Login: login, Email: fmt.Sprintf("%d+%s@%s", user.ID, login, noreplyHost)}
+	a.bot = Bot{Login: login, Name: login, Email: fmt.Sprintf("%d+%s@%s", user.ID, login, noreplyHost)}
 	return a.bot, nil
 }
 
@@ -289,9 +292,18 @@ func (a *GitHubApp) Login(ctx context.Context) (string, error) {
 	return bot.Login, err
 }
 
-// pushConfig is git configuration, passed through GIT_CONFIG_* variables, that sends origin's fetches and pushes over
-// HTTPS with the token, whatever transport origin uses. Credential helpers are switched off: if the token were
-// rejected, a helper would answer with the user's own credentials and the push would go out as the user.
+func (a *GitHubApp) kind() string { return "GitHub App" }
+
+func (a *GitHubApp) cli() string { return "gh" }
+
+func (a *GitHubApp) cliEnv(ctx context.Context) ([]string, error) {
+	token, err := a.Token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"GH_TOKEN=" + token, "GH_ENTERPRISE_TOKEN=" + token}, nil
+}
+
 func (a *GitHubApp) pushConfig(ctx context.Context) ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -299,21 +311,5 @@ func (a *GitHubApp) pushConfig(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	httpsURL := "https://" + a.origin.Host + "/" + a.origin.Path + ".git"
-	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-	return gitConfigEnv(
-		"credential.helper", "",
-		"credential.https://"+a.origin.Host+".helper", "",
-		"url."+httpsURL+".insteadOf", a.origin.URL,
-		"http.https://"+a.origin.Host+"/.extraheader", "AUTHORIZATION: basic "+basic,
-	), nil
-}
-
-func gitConfigEnv(pairs ...string) []string {
-	env := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs)/2), "GIT_TERMINAL_PROMPT=0"}
-	for i := 0; i < len(pairs); i += 2 {
-		n := i / 2
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, pairs[i]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, pairs[i+1]))
-	}
-	return env
+	return httpsAuthConfig(a.origin.Host, a.origin.Path, a.origin.URL, "x-access-token", token), nil
 }
