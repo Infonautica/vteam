@@ -12,6 +12,7 @@ import (
 
 func writeAgentDir(t *testing.T, project, name, agentJSON string) {
 	t.Helper()
+	t.Setenv("VTEAM_STATE_DIR", t.TempDir())
 	dir := filepath.Join(project, "vteam", "agents", name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
