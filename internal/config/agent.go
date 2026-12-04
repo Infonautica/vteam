@@ -60,6 +60,8 @@ type Agent struct {
 	DisallowedTools []string      `json:"disallowedTools"`
 	Memory          *Subagent     `json:"memory"`
 	OnFinish        *Subagent     `json:"onFinish"`
+	// Identity names an entry of vteam.config.json's identities; empty means the user's own gh/glab login and git credentials.
+	Identity string `json:"identity"`
 }
 
 const (
@@ -103,6 +105,7 @@ var agentRules = []rule{
 	{key: "disallowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "memory", check: func(c *checker, p []string, v any) { c.object(p, v, true, memoryRules) }},
 	{key: "onFinish", check: func(c *checker, p []string, v any) { c.object(p, v, true, subagentRules) }},
+	{key: "identity", check: func(c *checker, p []string, v any) { c.str(p, v, 1) }},
 }
 
 func filterValueOK(v any) bool {
@@ -318,7 +321,7 @@ func ListAgentNames(cwd string) []string {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() && ValidAgentName(e.Name()) == nil && fileExists(filepath.Join(AgentsDir(cwd), e.Name(), "AGENT.md")) {
+		if e.IsDir() && fileExists(filepath.Join(AgentsDir(cwd), e.Name(), "AGENT.md")) {
 			names = append(names, e.Name())
 		}
 	}

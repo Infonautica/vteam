@@ -587,3 +587,48 @@ func TestResolveAgentRejectsInvalidNames(t *testing.T) {
 		}
 	}
 }
+
+func TestParseConfigIdentityIssues(t *testing.T) {
+	doc := obj{"baseBranch": "main", "tasks": obj{"maxRetries": 3.0, "project": "p"}, "identities": obj{
+		"bot":   obj{"github": obj{"appId": 1.5, "privateKy": "k.pem"}},
+		"lab":   obj{"gitlab": obj{}},
+		"both":  obj{"github": obj{"appId": 1.0, "privateKey": "k.pem"}, "gitlab": obj{"tokenFile": "t", "tokenEnv": "T"}},
+		"empty": obj{},
+		"none":  "x",
+	}}
+	_, issues := ParseConfig(doc)
+	var got []string
+	for _, i := range issues {
+		got = append(got, strings.Join(i.Path, ".")+": "+i.Message)
+	}
+	want := []string{
+		"identities.bot.github.appId: Invalid input: expected int, received number",
+		"identities.bot.github.privateKey: Invalid input: expected string, received undefined",
+		`identities.bot.github: Unrecognized key: "privateKy"`,
+		`identities.both.gitlab: Unrecognized key: "tokenEnv"`,
+		"identities.both: Invalid input: expected exactly one of github, gitlab",
+		"identities.empty: Invalid input: expected exactly one of github, gitlab",
+		"identities.lab.gitlab.tokenFile: Invalid input: expected string, received undefined",
+		"identities.none: Invalid input: expected object, received string",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("issues (-want +got):\n%s", diff)
+	}
+}
+
+func TestListAgentNamesKeepsInvalidNamesSoResolveCanReportThem(t *testing.T) {
+	cwd := t.TempDir()
+	dir := filepath.Join(AgentsDir(cwd), "Upper")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENT.md"), []byte("prompt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ListAgentNames(cwd); !slices.Equal(got, []string{"Upper"}) {
+		t.Errorf("ListAgentNames = %v, want [Upper]", got)
+	}
+	if _, err := ResolveAgent("Upper", cwd); err == nil || !strings.Contains(err.Error(), "invalid agent name") {
+		t.Errorf("ResolveAgent error = %v, want invalid agent name", err)
+	}
+}

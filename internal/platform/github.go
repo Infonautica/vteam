@@ -56,6 +56,14 @@ type ghAuthor struct {
 	Login string `json:"login"`
 }
 
+// name is the author's GitHub login. gh prints a GitHub App's bot as "app/<slug>"; GitHub itself calls it "<slug>[bot]".
+func (a ghAuthor) name() string {
+	if slug, ok := strings.CutPrefix(a.Login, "app/"); ok {
+		return slug + "[bot]"
+	}
+	return a.Login
+}
+
 func (g *GitHub) ReviewComments(ctx context.Context, number int) ([]model.ReviewComment, error) {
 	out, err := g.gh(ctx, "pr", "view", strconv.Itoa(number), "--json", "reviews,comments")
 	if err != nil {
@@ -101,7 +109,7 @@ func (g *GitHub) ReviewComments(ctx context.Context, number int) ([]model.Review
 	var comments []model.ReviewComment
 	for _, r := range pr.Reviews {
 		if strings.TrimSpace(r.Body) != "" {
-			comments = append(comments, model.ReviewComment{Author: r.Author.Login, Body: r.Body, CreatedAt: r.SubmittedAt})
+			comments = append(comments, model.ReviewComment{Author: r.Author.name(), Body: r.Body, CreatedAt: r.SubmittedAt})
 		}
 	}
 	for _, c := range inline {
@@ -109,7 +117,7 @@ func (g *GitHub) ReviewComments(ctx context.Context, number int) ([]model.Review
 			Line: firstLine(c.Line, c.OriginalLine), CreatedAt: c.CreatedAt})
 	}
 	for _, c := range pr.Comments {
-		comments = append(comments, model.ReviewComment{Author: c.Author.Login, Body: c.Body, CreatedAt: c.CreatedAt})
+		comments = append(comments, model.ReviewComment{Author: c.Author.name(), Body: c.Body, CreatedAt: c.CreatedAt})
 	}
 	return sortByCreated(comments), nil
 }
@@ -358,7 +366,7 @@ func (g *GitHub) OpenPRs(ctx context.Context) ([]model.OpenPR, error) {
 		}
 		prs[i] = model.OpenPR{
 			ReviewablePR: model.ReviewablePR{Number: it.Number, Title: it.Title, Branch: it.HeadRefName, URL: it.URL},
-			Author:       it.Author.Login, Body: it.Body, BaseBranch: it.BaseRefName, HeadSHA: it.HeadRefOid,
+			Author:       it.Author.name(), Body: it.Body, BaseBranch: it.BaseRefName, HeadSHA: it.HeadRefOid,
 			Draft: it.IsDraft, Labels: labels, Fork: it.IsCrossRepository, CreatedAt: it.CreatedAt,
 		}
 	}
