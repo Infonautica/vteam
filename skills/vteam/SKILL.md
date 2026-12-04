@@ -95,6 +95,11 @@ vteam/
 | `tasks.workspace`  | Optional. aven workspace, passed as `--workspace` to every `aven` call                  |
 | `mergeEnsurer.cron` | Optional. Default cron pattern for `vteam ensure-merge` once its cron is enabled     |
 | `mergeEnsurer.label` | Default `"vteam:changes-requested"`. PR label a human adds to approve review feedback; the ensurer reopens the task and removes it |
+| `identities` | Optional. Named accounts agents act as instead of the user: `{ "bot": { "github": { "appId": 123456, "privateKey": "~/.config/vteam/bot.pem" } } }` (a GitHub App; `privateKey` is a path, `~` and project-relative allowed). Strict keys. GitHub only for now |
+
+### Bot identity (GitHub App)
+
+An agent with `"identity": "<name>"` runs every `gh` call with the app's installation token (`GH_TOKEN`), pushes (and `ls-remote`s) over HTTPS with the token in an `http.extraheader` passed through `GIT_CONFIG_*` env vars (credential helpers off, origin rewritten with `url.<https>.insteadOf`, so SSH origins work), and authors vteam's commits as `<slug>[bot]` with its noreply email. Fetches and worktree creation use the user's own credentials. The token lives only in those subprocesses' environment: never in args, logs, or the `claude` process. Tokens are minted lazily for the origin repository (installation found with `GET /repos/{owner}/{repo}/installation`) and renewed 5 minutes before they expire. Each run checks the identity after taking its lock and logs `acting as <slug>[bot]`; a broken setup fails before a task is claimed. The user creates the app in the GitHub UI (webhook off; Contents, Pull requests, Issues read/write; Workflows if agents touch `.github/workflows/`), downloads a private key, and installs it on the repository. Use it for agents that open PRs (coder, test-writer) so the user can approve them; point the reviewer's `reviewFilter.authors` at `<slug>[bot]`.
 
 ## Agent configuration (agent.json)
 
@@ -126,7 +131,8 @@ All fields are optional.
   "allowedTools": ["Read", "Grep"],          // Claude Code tools the agent may use; when set, also its whole built-in toolset (--tools)
   "disallowedTools": [],                     // Claude Code tools the agent may NOT use
   "memory": { "model": "haiku" },            // curation agent: model, allowedTools, disallowedTools, maxLines (requires MEMORY.md)
-  "onFinish": { "model": "haiku", "allowedTools": ["mcp__slack__send_message"] } // hook: same keys (requires ON_FINISH.md)
+  "onFinish": { "model": "haiku", "allowedTools": ["mcp__slack__send_message"] }, // hook: same keys (requires ON_FINISH.md)
+  "identity": "bot"                          // act as an identity from vteam.config.json's identities (a GitHub App) instead of the user's gh login
 }
 ```
 
@@ -149,6 +155,7 @@ This lists every field, not a valid combination. The comments are illustrative â
 - `output: "task"` is incompatible with `autoPR: true`
 - `output: "task"` is incompatible with `readOnly: true`
 - `taskFilter` requires `input: "task"`
+- `identity` must name an entry of `vteam.config.json`'s `identities`; this is checked when the run starts, not at load
 
 ### Common agent archetypes
 

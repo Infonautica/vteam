@@ -163,6 +163,10 @@
         }
       },
       "additionalProperties": false
+    },
+    "identity": {
+      "type": "string",
+      "minLength": 1
     }
   },
   "additionalProperties": false

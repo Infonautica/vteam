@@ -59,7 +59,9 @@ Let the user choose a preset and customize.
 
 **6. Model** — Which Claude model? Default to `sonnet` for most agents. Suggest `opus` for complex reasoning tasks, `haiku` for simple/fast tasks.
 
-**7. Cron schedule** — Should this agent run on a schedule? If so, ask for a cron expression (5 fields: minute hour day month weekday; `L` and `#` are not supported). Examples: `0 */6 * * *` (every 6 hours), `0 9 * * 1-5` (weekdays at 9am). The `cron` field is only the default pattern: the agent runs on it once the user enables the cron in the TUI or with `vteam cron enable <name>`.
+**7. Identity** (only if the agent pushes or opens PRs, on GitHub) — Should it act as a bot instead of the user's own `gh` login? With `"identity": "<name>"` naming an entry of `vteam.config.json`'s `identities` (a GitHub App: `{ "github": { "appId", "privateKey" } }`), vteam pushes, commits, and calls `gh` as `<app>[bot]`, so the user can approve its PRs. List the existing names from `vteam.config.json`; if there are none, point the user at the Bot identity docs page (creating the GitHub App is done in the GitHub UI) instead of inventing one. Not available on GitLab yet.
+
+**8. Cron schedule** — Should this agent run on a schedule? If so, ask for a cron expression (5 fields: minute hour day month weekday; `L` and `#` are not supported). Examples: `0 */6 * * *` (every 6 hours), `0 9 * * 1-5` (weekdays at 9am). The `cron` field is only the default pattern: the agent runs on it once the user enables the cron in the TUI or with `vteam cron enable <name>`.
 
 ## Step 3 — Derive agent.json from answers
 
@@ -92,7 +94,8 @@ Map the user's answers to `agent.json` fields (annotated here; the written file 
   "onFinish": {                            // only if ON_FINISH.md is created
     "model": "haiku",
     "allowedTools": ["<tools needed for the hook action>"]
-  }
+  },
+  "identity": "bot"                        // only if it should push/open PRs as a GitHub App; must name an entry of vteam.config.json's identities
 }
 ```
 
@@ -108,6 +111,7 @@ Map the user's answers to `agent.json` fields (annotated here; the written file 
 - `taskFilter` requires `input: "task"`; values are non-empty strings, `null`, or non-empty lists of those
 - Unknown keys are rejected, including inside `memory` / `onFinish` (which accept only `model`, `allowedTools`, `disallowedTools`, plus `maxLines` (a positive integer) in `memory`)
 - A `memory` / `onFinish` section requires the matching `MEMORY.md` / `ON_FINISH.md` file
+- `identity` is a non-empty string; a name missing from `vteam.config.json`'s `identities` fails the run (not the load), as does a GitHub App identity on a GitLab project
 
 ## Step 4 — Generate the agent name
 

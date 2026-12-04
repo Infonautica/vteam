@@ -568,3 +568,27 @@ func TestLoadReportsUnreadableFiles(t *testing.T) {
 		t.Error("directory accepted as agent.json")
 	}
 }
+
+func TestParseConfigIdentityIssues(t *testing.T) {
+	doc := obj{"baseBranch": "main", "tasks": obj{"maxRetries": 3.0, "project": "p"}, "identities": obj{
+		"bot":  obj{"github": obj{"appId": 1.5, "privateKy": "k.pem"}},
+		"lab":  obj{"gitlab": obj{}},
+		"none": "x",
+	}}
+	_, issues := ParseConfig(doc)
+	var got []string
+	for _, i := range issues {
+		got = append(got, strings.Join(i.Path, ".")+": "+i.Message)
+	}
+	want := []string{
+		"identities.bot.github.appId: Invalid input: expected int, received number",
+		"identities.bot.github.privateKey: Invalid input: expected string, received undefined",
+		`identities.bot.github: Unrecognized key: "privateKy"`,
+		"identities.lab.github: Invalid input: expected object, received undefined",
+		`identities.lab: Unrecognized key: "gitlab"`,
+		"identities.none: Invalid input: expected object, received string",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("issues (-want +got):\n%s", diff)
+	}
+}

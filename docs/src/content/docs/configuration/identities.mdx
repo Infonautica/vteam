@@ -1,0 +1,75 @@
+---
+title: Bot identity
+description: Let agents push, commit, and open PRs as a GitHub App instead of your own account.
+---
+
+By default an agent uses your own `gh` login and git credentials, so its PRs are yours. GitHub doesn't let you approve your own PR, which gets in the way of branch protection's required reviews. Give the agent a **GitHub App** identity, and its branches, commits, PRs, comments, and labels come from `<app-name>[bot]`. You review and approve them like a teammate's.
+
+## 1. Create the GitHub App
+
+On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHub App**. Use your organization's settings instead if the repositories belong to an organization.
+
+- **GitHub App name**: what the bot is called, e.g. `acme-vteam`. PRs show up as `acme-vteam[bot]`.
+- **Homepage URL**: anything, e.g. the repository URL.
+- **Webhook**: clear **Active**. vteam polls; it needs no webhook.
+- **Repository permissions**:
+  - **Contents**: Read and write (push branches)
+  - **Pull requests**: Read and write (open PRs, reply to and resolve review threads, post reviews)
+  - **Issues**: Read and write (PR labels and comments)
+  - **Metadata**: Read-only (set automatically)
+  - **Workflows**: Read and write, only if agents may change files under `.github/workflows/`. GitHub rejects such pushes without it.
+- **Where can this GitHub App be installed?**: **Only on this account**.
+
+Then:
+
+1. Note the **App ID** at the top of the app's settings page.
+2. Under **Private keys**, choose **Generate a private key**. Move the downloaded `.pem` somewhere outside the repository, e.g. `~/.config/vteam/acme-vteam.pem`, and run `chmod 600` on it.
+3. Choose **Install App** and install it on the repositories vteam works on.
+
+## 2. Configure vteam
+
+Name the identity in `vteam.config.json`:
+
+```json title="vteam/vteam.config.json"
+{
+  "identities": {
+    "bot": {
+      "github": { "appId": 123456, "privateKey": "~/.config/vteam/acme-vteam.pem" }
+    }
+  }
+}
+```
+
+`privateKey` is a path: `~` is your home directory, and a relative path is relative to the project directory. Never commit the key itself.
+
+Then point the agents that open PRs at it:
+
+```json title="vteam/agents/coder/agent.json"
+{
+  "identity": "bot"
+}
+```
+
+Agents without `identity` keep using your own login.
+
+## What runs as the bot
+
+For an agent with an identity, vteam mints a short-lived installation token for the repository the `origin` remote points at, and uses it for:
+
+- every `gh` call: opening PRs, reading them, replying to threads, labels, comments, reviews;
+- `git push` (and the `ls-remote` check after a network error). The push goes over HTTPS even when `origin` uses SSH, with the token in an HTTP header. Credential helpers are switched off for it, so a rejected token fails the push instead of falling back to your credentials;
+- commits vteam makes (`git commit`, and merge commits on conflicting PRs), authored and committed by `<app-name>[bot]`.
+
+Fetching and creating worktrees still use your own git credentials. Commits you make yourself in an [interactive session](/guides/interactive-mode/) are yours; vteam pushes them as the bot.
+
+The token reaches `gh` and `git` through environment variables only. It never appears in command lines or logs, and the `claude` process never receives it. Tokens last an hour; vteam renews them a few minutes before they expire, so long agent runs are fine.
+
+Each run checks the identity right after taking its lock and logs `acting as <app-name>[bot]`. A missing key, a wrong App ID, or an app not installed on the repository fails the run before it claims a task.
+
+## Reviewing the bot's PRs
+
+Once the coder opens PRs as the bot, you are a reviewer, so you can approve them. If you use the [reviewer agent](/agents/reviewer/), set its `reviewFilter.authors` to the bot's login (`acme-vteam[bot]`). The reviewer only ever posts comments.
+
+:::note
+GitLab support for identities is not there yet.
+:::

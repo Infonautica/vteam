@@ -46,10 +46,15 @@ type Platform interface {
 
 // New returns the client for p, or one that detects the platform from the origin remote when p is empty.
 func New(p model.Platform, dir string) Platform {
+	return NewWith(p, execx.OS{}, dir)
+}
+
+// NewWith is New with the runner gh, glab, and git run through.
+func NewWith(p model.Platform, r execx.Runner, dir string) Platform {
 	if p == "" {
-		return &auto{exec: execx.OS{}, dir: dir}
+		return &auto{exec: r, dir: dir}
 	}
-	return forPlatform(p, execx.OS{}, dir)
+	return forPlatform(p, r, dir)
 }
 
 func forPlatform(p model.Platform, r execx.Runner, dir string) Platform {

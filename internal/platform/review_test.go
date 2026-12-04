@@ -27,6 +27,17 @@ func TestGitHubOpenPRs(t *testing.T) {
 	}
 }
 
+func TestGitHubOpenPRsNamesAppBotsByLogin(t *testing.T) {
+	r := responder(map[string]string{"gh pr list": `[{"number":4,"author":{"login":"app/acme-vteam","is_bot":true}},{"number":5,"author":{"login":"amy"}}]`})
+	prs, err := (&GitHub{Exec: r}).OpenPRs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prs[0].Author != "acme-vteam[bot]" || prs[1].Author != "amy" {
+		t.Errorf("authors = %q, %q", prs[0].Author, prs[1].Author)
+	}
+}
+
 func TestGitHubReviewBodiesReadsEveryPage(t *testing.T) {
 	r := responder(map[string]string{"gh api --paginate repos/{owner}/{repo}/pulls/4/reviews": `[{"body":"one"}][{"body":"two"}]`})
 	bodies, err := (&GitHub{Exec: r}).ReviewBodies(ctx, 4)

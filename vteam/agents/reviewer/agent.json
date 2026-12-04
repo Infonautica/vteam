@@ -1,12 +1,13 @@
 {
   "$schema": "../../agent.schema.json",
+  "identity": "vteam-reviewer",
   "model": "opus",
   "cron": "*/30 * * * *",
   "input": "review",
   "worktree": true,
   "readOnly": true,
   "reviewFilter": {
-    "authors": ["leodnlv"],
+    "authors": [],
     "drafts": false,
     "skipLabels": ["no-bot-review"]
   },
