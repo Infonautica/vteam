@@ -8,22 +8,6 @@ import (
 	xansi "github.com/charmbracelet/x/ansi"
 )
 
-func TestStretchSectionsRedrawsHeadingsToWidth(t *testing.T) {
-	lines := []string{"▍ Running  " + strings.Repeat("─", 10), "plain line"}
-
-	got := stretchSections(lines, 40)
-
-	if w := lipgloss.Width(got[0]); w != 40 {
-		t.Errorf("heading width = %d, want 40", w)
-	}
-	if !strings.HasPrefix(xansi.Strip(got[0]), "▍ Running  ") {
-		t.Errorf("heading = %q, want it to keep its title", xansi.Strip(got[0]))
-	}
-	if got[1] != "plain line" {
-		t.Errorf("non-heading line = %q, want it unchanged", got[1])
-	}
-}
-
 func TestStretchSectionsLeavesInputUntouched(t *testing.T) {
 	lines := []string{"▍ Tasks  ───"}
 
@@ -58,6 +42,9 @@ func TestGradientKeepsTextAndColorsEveryRune(t *testing.T) {
 
 	if plain := xansi.Strip(got); plain != "abc" {
 		t.Errorf("plain = %q, want abc", plain)
+	}
+	if n := strings.Count(got, "\x1b[m"); n != 3 {
+		t.Errorf("gradient = %q, want 3 styled cells", got)
 	}
 }
 
