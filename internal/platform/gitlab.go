@@ -369,8 +369,13 @@ func (g *GitLab) PRDiff(ctx context.Context, pr model.OpenPR) (model.PRDiff, err
 }
 
 // PostReview posts the review text as a note, then each inline comment as its own diff discussion, because GitLab
-// has no single call for both.
+// has no single call for both. An approval goes first, guarded by the head SHA, so a rejected approval posts nothing.
 func (g *GitLab) PostReview(ctx context.Context, number int, refs model.DiffRefs, review model.CodeReview) ([]int, error) {
+	if review.Approve {
+		if err := g.approve(ctx, number, refs.Head); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := g.glab(ctx, "api", g.mrPath(number, "/notes"), "-f", "body="+review.Body); err != nil {
 		return nil, err
 	}
@@ -393,4 +398,36 @@ func (g *GitLab) PostReview(ctx context.Context, number int, refs model.DiffRefs
 		}
 	}
 	return failed, nil
+}
+
+func (g *GitLab) hasApproved(ctx context.Context, number int) (bool, error) {
+	out, err := g.glab(ctx, "api", g.mrPath(number, "/approvals"))
+	if err != nil {
+		return false, err
+	}
+	var approvals struct {
+		UserHasApproved bool `json:"user_has_approved"`
+	}
+	err = decode(out, "glab merge request approvals", &approvals)
+	return approvals.UserHasApproved, err
+}
+
+// approve approves the merge request at sha. An approval the account already gave is kept, because GitLab rejects
+// approving twice.
+func (g *GitLab) approve(ctx context.Context, number int, sha string) error {
+	approved, err := g.hasApproved(ctx, number)
+	if err != nil || approved {
+		return err
+	}
+	_, err = g.glab(ctx, "api", "-X", "POST", g.mrPath(number, "/approve"), "-f", "sha="+sha)
+	return err
+}
+
+func (g *GitLab) WithdrawApproval(ctx context.Context, number int, _ string, _ func(string) bool) error {
+	approved, err := g.hasApproved(ctx, number)
+	if err != nil || !approved {
+		return err
+	}
+	_, err = g.glab(ctx, "api", "-X", "POST", g.mrPath(number, "/unapprove"))
+	return err
 }

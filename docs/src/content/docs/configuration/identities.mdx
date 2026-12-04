@@ -73,7 +73,7 @@ Each run checks the identity right after taking its lock and logs `acting as <ap
 
 ### Reviewing the bot's PRs
 
-Once the coder opens PRs as the bot, you are a reviewer, so you can approve them. If you use the [reviewer agent](/agents/reviewer/), set its `reviewFilter.authors` to the bot's login (`acme-vteam[bot]`). The reviewer only ever posts comments.
+Once the coder opens PRs as the bot, you are a reviewer, so you can approve them. If you use the [reviewer agent](/agents/reviewer/), set its `reviewFilter.authors` to the bot's login (`acme-vteam[bot]`). With [`approve: true`](/agents/reviewer/#approving-prs) it can approve them too, as long as it does not run as the same bot: GitHub does not let a PR's author approve it.
 
 ## GitLab
 
@@ -168,7 +168,7 @@ In the last two weeks before the token expires, the `acting as` line adds `(toke
 
 ### Reviewing the bot's merge requests
 
-To have the [reviewer agent](/agents/reviewer/) review them, set its `reviewFilter.authors` to the bot's username. Find it with:
+To have the [reviewer agent](/agents/reviewer/) review them, set its `reviewFilter.authors` to the bot's username. To let it approve them ([`approve: true`](/agents/reviewer/#approving-prs)), run it as a different token's user or as yourself: GitLab does not let a merge request's author approve it by default. Find the username with:
 
 ```sh
 curl -s -H "PRIVATE-TOKEN: $(cat ~/.config/vteam/vteam-coder.token)" https://gitlab.example.com/api/v4/user

@@ -41,24 +41,26 @@ type ReviewFilter struct {
 }
 
 type Agent struct {
-	Name            string
-	AgentMDPath     string
-	Model           string        `json:"model"`
-	Cron            string        `json:"cron"`
-	Worktree        bool          `json:"worktree"`
-	ReadOnly        bool          `json:"readOnly"`
-	Output          string        `json:"output"`
-	Input           string        `json:"input"`
-	TaskFilter      TaskFilter    `json:"-"`
-	ReviewFilter    *ReviewFilter `json:"reviewFilter"`
-	PRTriggerLabel  string        `json:"prTriggerLabel"`
-	AutoPR          bool          `json:"autoPR"`
-	PRCreateLabels  []string      `json:"prCreateLabels"`
-	ResolveThreads  bool          `json:"resolveThreads"`
-	AllowedTools    []string      `json:"allowedTools"`
-	DisallowedTools []string      `json:"disallowedTools"`
-	Memory          *Subagent     `json:"memory"`
-	OnFinish        *Subagent     `json:"onFinish"`
+	Name           string
+	AgentMDPath    string
+	Model          string        `json:"model"`
+	Cron           string        `json:"cron"`
+	Worktree       bool          `json:"worktree"`
+	ReadOnly       bool          `json:"readOnly"`
+	Output         string        `json:"output"`
+	Input          string        `json:"input"`
+	TaskFilter     TaskFilter    `json:"-"`
+	ReviewFilter   *ReviewFilter `json:"reviewFilter"`
+	PRTriggerLabel string        `json:"prTriggerLabel"`
+	AutoPR         bool          `json:"autoPR"`
+	PRCreateLabels []string      `json:"prCreateLabels"`
+	ResolveThreads bool          `json:"resolveThreads"`
+	// Approve lets an input: review agent approve the pull requests it finds ready to merge.
+	Approve         bool      `json:"approve"`
+	AllowedTools    []string  `json:"allowedTools"`
+	DisallowedTools []string  `json:"disallowedTools"`
+	Memory          *Subagent `json:"memory"`
+	OnFinish        *Subagent `json:"onFinish"`
 	// Identity names an entry of vteam.config.json's identities; empty means the user's own gh/glab login and git credentials.
 	Identity string `json:"identity"`
 }
@@ -100,6 +102,7 @@ var agentRules = []rule{
 	{key: "autoPR", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "prCreateLabels", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "resolveThreads", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
+	{key: "approve", check: func(c *checker, p []string, v any) { c.boolean(p, v) }},
 	{key: "allowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "disallowedTools", check: func(c *checker, p []string, v any) { c.strings(p, v) }},
 	{key: "memory", check: func(c *checker, p []string, v any) { c.object(p, v, true, memoryRules) }},
@@ -172,6 +175,9 @@ func (a *Agent) refinements() []string {
 	}
 	if a.ReviewFilter != nil && a.Input != InputReview {
 		errs = append(errs, `reviewFilter requires input: "review"`)
+	}
+	if a.Approve && a.Input != InputReview {
+		errs = append(errs, `approve requires input: "review"`)
 	}
 	if a.ReadOnly && !a.Worktree {
 		errs = append(errs, "readOnly: true requires worktree: true")

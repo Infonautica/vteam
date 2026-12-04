@@ -237,6 +237,7 @@ type fakePlatform struct {
 	rejectLines []int
 	reviews     []postedReview
 	bodyLookups []int
+	withdrawn   []int
 }
 
 type postedReview struct {
@@ -271,6 +272,16 @@ func (f *fakePlatform) PostReview(_ context.Context, number int, refs model.Diff
 		}
 	}
 	return failed, nil
+}
+
+func (f *fakePlatform) WithdrawApproval(_ context.Context, number int, _ string, mine func(string) bool) error {
+	for _, body := range f.bodies[number] {
+		if mine(body) {
+			f.withdrawn = append(f.withdrawn, number)
+			return nil
+		}
+	}
+	return nil
 }
 
 func (f *fakePlatform) FindReviewablePR(context.Context, []string) (*model.ReviewablePR, error) {

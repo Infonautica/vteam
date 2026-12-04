@@ -121,6 +121,14 @@ func TestAgentConfigSchema(t *testing.T) {
 	t.Run("rejects reviewFilter without input: review", func(t *testing.T) {
 		invalidAgent(t, obj{"input": "task", "reviewFilter": obj{}}, `reviewFilter requires input: "review"`)
 	})
+	t.Run("accepts approve only on a review agent", func(t *testing.T) {
+		agent := validAgent(t, obj{"input": "review", "worktree": true, "readOnly": true, "approve": true})
+		if !agent.Approve {
+			t.Error("approve not set")
+		}
+		invalidAgent(t, obj{"input": "task", "approve": true}, `approve requires input: "review"`)
+		invalidAgent(t, obj{"input": "review", "worktree": true, "readOnly": true, "approve": "yes"}, "expected boolean")
+	})
 	t.Run("rejects empty authors and unknown reviewFilter keys", func(t *testing.T) {
 		base := obj{"input": "review", "worktree": true, "readOnly": true}
 		with := func(filter obj) obj {

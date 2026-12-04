@@ -215,6 +215,14 @@ func (a *auto) PostReview(ctx context.Context, number int, refs model.DiffRefs, 
 	return p.PostReview(ctx, number, refs, review)
 }
 
+func (a *auto) WithdrawApproval(ctx context.Context, number int, message string, mine func(string) bool) error {
+	p, err := a.resolve(ctx)
+	if err != nil {
+		return err
+	}
+	return p.WithdrawApproval(ctx, number, message, mine)
+}
+
 // Origin is the origin remote as git has it, and the host and repository path it points at.
 type Origin struct {
 	URL  string

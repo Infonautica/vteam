@@ -106,6 +106,9 @@
     "resolveThreads": {
       "type": "boolean"
     },
+    "approve": {
+      "type": "boolean"
+    },
     "allowedTools": {
       "type": "array",
       "items": {

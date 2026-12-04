@@ -373,14 +373,22 @@ func (g *GitHub) OpenPRs(ctx context.Context) ([]model.OpenPR, error) {
 	return prs, nil
 }
 
-func (g *GitHub) ReviewBodies(ctx context.Context, number int) ([]string, error) {
+type ghReview struct {
+	ID    int64  `json:"id"`
+	State string `json:"state"`
+	Body  string `json:"body"`
+}
+
+func (g *GitHub) reviews(ctx context.Context, number int) ([]ghReview, error) {
 	out, err := g.gh(ctx, "api", "--paginate", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/reviews?per_page=100", number))
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := decodeList[struct {
-		Body string `json:"body"`
-	}](out, "gh api pull reviews")
+	return decodeList[ghReview](out, "gh api pull reviews")
+}
+
+func (g *GitHub) ReviewBodies(ctx context.Context, number int) ([]string, error) {
+	reviews, err := g.reviews(ctx, number)
 	if err != nil {
 		return nil, err
 	}
@@ -410,11 +418,32 @@ func (g *GitHub) PostReview(ctx context.Context, number int, refs model.DiffRefs
 	for i, c := range review.Comments {
 		comments[i] = comment{Path: c.Path, Line: c.Line, Side: "RIGHT", Body: c.Body}
 	}
-	payload, err := json.Marshal(map[string]any{"commit_id": refs.Head, "body": review.Body, "event": "COMMENT", "comments": comments})
+	event := "COMMENT"
+	if review.Approve {
+		event = "APPROVE"
+	}
+	payload, err := json.Marshal(map[string]any{"commit_id": refs.Head, "body": review.Body, "event": event, "comments": comments})
 	if err != nil {
 		return nil, err
 	}
 	_, err = g.Exec.Run(ctx, execx.Cmd{Name: "gh", Dir: g.Dir, Stdin: string(payload), Args: []string{
 		"api", "-X", "POST", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/reviews", number), "-H", "Content-Type: application/json", "--input", "-"}})
 	return nil, err
+}
+
+func (g *GitHub) WithdrawApproval(ctx context.Context, number int, message string, mine func(body string) bool) error {
+	reviews, err := g.reviews(ctx, number)
+	if err != nil {
+		return err
+	}
+	for _, r := range reviews {
+		if r.State != "APPROVED" || !mine(r.Body) {
+			continue
+		}
+		if _, err := g.gh(ctx, "api", "-X", "PUT", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/reviews/%d/dismissals", number, r.ID),
+			"-f", "message="+message, "-f", "event=DISMISS"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
