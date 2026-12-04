@@ -105,7 +105,7 @@ On GitLab the identity is an access token used as is (GitLab "Applications" are 
 
 ## Agent configuration (agent.json)
 
-Agents are defined by a directory `vteam/agents/<name>/` containing `AGENT.md`. All markdown files are pure prompts: `AGENT.md` is the agent's system prompt. Orchestrator behavior lives in `agent.json` next to it (optional; missing = all defaults). Add custom agents by creating a new directory with an `AGENT.md` — no config changes needed.
+Agents are defined by a directory `vteam/agents/<name>/` containing `AGENT.md`. All markdown files are pure prompts: `AGENT.md` is the agent's system prompt. Orchestrator behavior lives in `agent.json` next to it (optional; missing = all defaults). Add custom agents by creating a new directory with an `AGENT.md` — no config changes needed. Names must match `^[a-z0-9][a-z0-9._-]{0,63}$` (no `..`), or the agent fails to load with `invalid agent name`.
 
 ### agent.json fields
 
