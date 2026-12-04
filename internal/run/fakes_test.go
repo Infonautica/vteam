@@ -234,6 +234,7 @@ type fakePlatform struct {
 	bodies      map[int][]string
 	diff        model.PRDiff
 	reviewErrs  []error
+	diffErrs    map[int]error
 	rejectLines []int
 	reviews     []postedReview
 	bodyLookups []int
@@ -250,7 +251,10 @@ func (f *fakePlatform) ReviewBodies(_ context.Context, number int) ([]string, er
 	f.bodyLookups = append(f.bodyLookups, number)
 	return f.bodies[number], nil
 }
-func (f *fakePlatform) PRDiff(context.Context, model.OpenPR) (model.PRDiff, error) {
+func (f *fakePlatform) PRDiff(_ context.Context, pr model.OpenPR) (model.PRDiff, error) {
+	if err := f.diffErrs[pr.Number]; err != nil {
+		return model.PRDiff{}, err
+	}
 	return f.diff, nil
 }
 

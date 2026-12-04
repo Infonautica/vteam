@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,10 +20,25 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 		return nil, err
 	}
 	candidates := review.Candidates(open, r.agent.ReviewFilter)
+	var failures []error
+	skip := func(pr model.OpenPR, err error) error {
+		if ctxErr := r.ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		r.Log.Warn(fmt.Sprintf("skipping PR #%d: %v", pr.Number, err))
+		failures = append(failures, fmt.Errorf("PR #%d: %w", pr.Number, err))
+		return nil
+	}
 	for _, pr := range candidates {
+		if err := r.ctx.Err(); err != nil {
+			return nil, err
+		}
 		bodies, err := r.Platform.ReviewBodies(r.ctx, pr.Number)
 		if err != nil {
-			return nil, err
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
+			continue
 		}
 		reviewed := review.ReviewedSHAs(bodies, r.agent.Name)
 		if slices.Contains(reviewed, strings.ToLower(pr.HeadSHA)) {
@@ -30,11 +46,17 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 		}
 		diff, err := r.Platform.PRDiff(r.ctx, pr)
 		if err != nil {
-			return nil, err
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
+			continue
 		}
 		threads, err := r.Platform.OpenReviewThreads(r.ctx, pr.Number)
 		if err != nil {
-			return nil, err
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
+			continue
 		}
 		cr := &model.CodeReviewContext{PR: pr, Refs: diff.Refs, Patch: diff.Patch, Threads: threads}
 		picked := fmt.Sprintf("picked PR #%d by %s: %s", pr.Number, pr.Author, pr.Title)
@@ -46,6 +68,9 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 		r.Log.Field("PR", pr.URL)
 		r.Log.Field("head", short(diff.Refs.Head))
 		return cr, nil
+	}
+	if len(failures) > 0 {
+		return nil, fmt.Errorf("no pull request could be prepared for review: %w", errors.Join(failures...))
 	}
 	r.Log.Step(fmt.Sprintf("no pull requests to review (%d open, %d match the filter, all reviewed at their head)", len(open), len(candidates)))
 	return nil, nil
