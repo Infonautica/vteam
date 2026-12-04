@@ -21,9 +21,13 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 	}
 	candidates := review.Candidates(open, r.agent.ReviewFilter)
 	var failures []error
-	skip := func(pr model.OpenPR, err error) {
+	skip := func(pr model.OpenPR, err error) error {
+		if ctxErr := r.ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		r.Log.Warn(fmt.Sprintf("skipping PR #%d: %v", pr.Number, err))
 		failures = append(failures, fmt.Errorf("PR #%d: %w", pr.Number, err))
+		return nil
 	}
 	for _, pr := range candidates {
 		if err := r.ctx.Err(); err != nil {
@@ -31,7 +35,9 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 		}
 		bodies, err := r.Platform.ReviewBodies(r.ctx, pr.Number)
 		if err != nil {
-			skip(pr, err)
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
 			continue
 		}
 		reviewed := review.ReviewedSHAs(bodies, r.agent.Name)
@@ -40,12 +46,16 @@ func (r *runner) pickPRToReview() (*model.CodeReviewContext, error) {
 		}
 		diff, err := r.Platform.PRDiff(r.ctx, pr)
 		if err != nil {
-			skip(pr, err)
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
 			continue
 		}
 		threads, err := r.Platform.OpenReviewThreads(r.ctx, pr.Number)
 		if err != nil {
-			skip(pr, err)
+			if stop := skip(pr, err); stop != nil {
+				return nil, stop
+			}
 			continue
 		}
 		cr := &model.CodeReviewContext{PR: pr, Refs: diff.Refs, Patch: diff.Patch, Threads: threads}
