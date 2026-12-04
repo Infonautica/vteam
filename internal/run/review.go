@@ -116,7 +116,7 @@ func (r *runner) postReview(out model.AgentOutput) error {
 			r.Log.Step("posted them as a comment")
 		}
 	}
-	r.notify("vteam "+r.agent.Name+": PR reviewed", fmt.Sprintf("#%d %s", number, cr.PR.Title))
+	r.notify("vteam "+r.agent.Name+": PR reviewed", fmt.Sprintf("#%d %s", number, cr.PR.Title), cr.PR.URL)
 	return nil
 }
 

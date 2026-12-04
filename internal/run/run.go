@@ -721,11 +721,11 @@ func (r *runner) publish(out model.AgentOutput, commitMessage *model.CommitMessa
 	return nil
 }
 
-func (r *runner) notify(title, message string) {
+func (r *runner) notify(title, message, url string) {
 	if r.Notifier == nil {
 		return
 	}
-	if err := r.Notifier.Notify(r.ctx, title, message); err != nil {
+	if err := r.Notifier.Notify(r.ctx, title, message, url); err != nil {
 		r.Log.Warn("failed to send notification: " + err.Error())
 	}
 }
@@ -738,9 +738,9 @@ func (r *runner) notifyTasksCreated(lines []string) {
 	switch len(lines) {
 	case 0:
 	case 1:
-		r.notify("vteam "+r.agent.Name+": new task", lines[0])
+		r.notify("vteam "+r.agent.Name+": new task", lines[0], "")
 	default:
-		r.notify(fmt.Sprintf("vteam %s: %d new tasks", r.agent.Name, len(lines)), strings.Join(lines, "\n"))
+		r.notify(fmt.Sprintf("vteam %s: %d new tasks", r.agent.Name, len(lines)), strings.Join(lines, "\n"), "")
 	}
 }
 
@@ -748,9 +748,9 @@ func (r *runner) notifyTasksCreated(lines []string) {
 func (r *runner) notifyPublished(line string) {
 	switch {
 	case r.prURL != "" && r.followUp == nil:
-		r.notify("vteam "+r.agent.Name+": PR created", line)
+		r.notify("vteam "+r.agent.Name+": PR created", line, r.prURL)
 	case r.task != nil:
-		r.notify("vteam "+r.agent.Name+": task done", line)
+		r.notify("vteam "+r.agent.Name+": task done", line, r.prURL)
 	}
 }
 

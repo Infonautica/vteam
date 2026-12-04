@@ -95,7 +95,7 @@ func TestCodeReview(t *testing.T) {
 		if len(h.git.pushes) != 0 || len(h.tasks.Updates()) != 0 {
 			t.Errorf("pushes %v, task updates %v", h.git.pushes, h.tasks.Updates())
 		}
-		if diff := cmp.Diff([]notification{{"vteam test-agent: PR reviewed", "#1 Feature amy"}}, h.notifier.sent); diff != "" {
+		if diff := cmp.Diff([]notification{{"vteam test-agent: PR reviewed", "#1 Feature amy", "https://github.com/org/repo/pull/amy"}}, h.notifier.sent); diff != "" {
 			t.Error(diff)
 		}
 		requireContains(t, h.prompt(1).UserPrompt, "## Reviewed PR", "- Number: #1", `"path": "other.go"`, `"line": 40`)
