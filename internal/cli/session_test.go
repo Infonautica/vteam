@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,8 +68,8 @@ func TestSubmitFailsForUnknownSession(t *testing.T) {
 
 	err := submit(context.Background(), project, "no-such-run", strings.NewReader("{}"))
 
-	if err == nil {
-		t.Error("err = nil, want an error for an unknown session")
+	if !errors.Is(err, session.ErrNotFound) {
+		t.Errorf("err = %v, want session.ErrNotFound", err)
 	}
 }
 
