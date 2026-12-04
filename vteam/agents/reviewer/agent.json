@@ -4,6 +4,7 @@
   "model": "opus",
   "cron": "*/30 * * * *",
   "input": "review",
+  "approve": true,
   "worktree": true,
   "readOnly": true,
   "reviewFilter": {
