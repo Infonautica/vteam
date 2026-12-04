@@ -569,6 +569,25 @@ func TestLoadReportsUnreadableFiles(t *testing.T) {
 	}
 }
 
+func TestResolveAgentRejectsInvalidNames(t *testing.T) {
+	cwd := t.TempDir()
+	outside := filepath.Join(cwd, "vteam", "x")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "AGENT.md"), []byte("prompt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(AgentsDir(cwd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../x", "a/b", "..", ".", "", "a/../b", ".hidden", "Upper", strings.Repeat("a", 65)} {
+		if _, err := ResolveAgent(name, cwd); err == nil || !strings.Contains(err.Error(), "invalid agent name") {
+			t.Errorf("ResolveAgent(%q) error = %v, want invalid agent name", name, err)
+		}
+	}
+}
+
 func TestParseConfigIdentityIssues(t *testing.T) {
 	doc := obj{"baseBranch": "main", "tasks": obj{"maxRetries": 3.0, "project": "p"}, "identities": obj{
 		"bot":   obj{"github": obj{"appId": 1.5, "privateKy": "k.pem"}},
@@ -594,5 +613,22 @@ func TestParseConfigIdentityIssues(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("issues (-want +got):\n%s", diff)
+	}
+}
+
+func TestListAgentNamesKeepsInvalidNamesSoResolveCanReportThem(t *testing.T) {
+	cwd := t.TempDir()
+	dir := filepath.Join(AgentsDir(cwd), "Upper")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENT.md"), []byte("prompt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ListAgentNames(cwd); !slices.Equal(got, []string{"Upper"}) {
+		t.Errorf("ListAgentNames = %v, want [Upper]", got)
+	}
+	if _, err := ResolveAgent("Upper", cwd); err == nil || !strings.Contains(err.Error(), "invalid agent name") {
+		t.Errorf("ResolveAgent error = %v, want invalid agent name", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -246,7 +247,19 @@ func AgentsDir(cwd string) string {
 	return filepath.Join(cwd, "vteam", "agents")
 }
 
+var agentNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+func ValidAgentName(name string) error {
+	if !agentNamePattern.MatchString(name) || strings.Contains(name, "..") {
+		return fmt.Errorf("invalid agent name %q: use lowercase letters, digits, '.', '_' or '-' (max 64 characters, starting with a letter or digit)", name)
+	}
+	return nil
+}
+
 func ResolveAgent(name, cwd string) (*Agent, error) {
+	if err := ValidAgentName(name); err != nil {
+		return nil, err
+	}
 	dir := filepath.Join(AgentsDir(cwd), name)
 	agentMD := filepath.Join(dir, "AGENT.md")
 	if !fileExists(agentMD) {

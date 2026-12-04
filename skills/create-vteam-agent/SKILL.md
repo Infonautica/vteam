@@ -115,7 +115,7 @@ Map the user's answers to `agent.json` fields (annotated here; the written file 
 
 ## Step 4 — Generate the agent name
 
-Derive a short, hyphenated name from the agent's purpose. Examples: `a11y-reviewer`, `dep-updater`, `api-linter`. Ask the user to confirm or rename.
+Derive a short, hyphenated name from the agent's purpose. Examples: `a11y-reviewer`, `dep-updater`, `api-linter`. The name must be lowercase letters, digits, `.`, `_` or `-`, start with a letter or digit, contain no `..`, and be at most 64 characters, or vteam rejects it. Ask the user to confirm or rename.
 
 ## Step 5 — Write the files
 
